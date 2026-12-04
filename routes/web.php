@@ -472,6 +472,9 @@ Route::middleware(['web', 'auth', 'ensure.role:accounting|owner|superadmin'])
         Route::get('/periods/export/excel', [AccountingAppController::class, 'exportReceivablesExcel'])->name('periods.export.excel');
         Route::get('/periods/export/pdf', [AccountingAppController::class, 'exportReceivablesPdf'])->name('periods.export.pdf');
         Route::post('/periods/{po}/complete', [AccountingAppController::class, 'periodsComplete'])->name('periods.complete');
+        // Lunasi beberapa piutang sekaligus (revisi Des 2026): customer yang
+        // membayar banyak PO pada hari yang sama.
+        Route::post('/periods/complete-bulk', [AccountingAppController::class, 'periodsCompleteBulk'])->name('periods.complete-bulk');
         Route::get('/payables', [AccountingAppController::class, 'payablesIndex'])->name('payables.index');
 
         // Tagihan Pembelian dari gudang (revisi 7 Okt 2026): accounting
