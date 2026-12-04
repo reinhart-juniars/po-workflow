@@ -202,6 +202,18 @@ class InventoryItemResource extends Resource
                     ->sortable()
                     ->toggleable(),
 
+                // Dari Harga Beli saat barang diterima (Form Kebutuhan), Tagihan
+                // Pembelian, atau Jumlah Masuk Stok -- bukan harga master.
+                TextColumn::make('last_purchase_price')
+                    ->label('Harga Beli Terakhir')
+                    ->state(fn (InventoryItem $record) => static::lastPriceOf($record)['price'] ?? null)
+                    ->money('IDR', locale: 'id')
+                    ->placeholder('-')
+                    ->description(fn (InventoryItem $record) => ($last = static::lastPriceOf($record))
+                        ? $last['date']->format('d/m/Y').($last['supplier'] ? ' · '.$last['supplier'] : '')
+                        : null)
+                    ->toggleable(),
+
                 TextColumn::make('minimum_stock_value')
                     ->label('Stok Minimum')
                     ->money('IDR', locale: 'id')
@@ -305,6 +317,25 @@ class InventoryItemResource extends Resource
         static::$stockCache ??= new \WeakMap;
 
         return static::$stockCache[$record] ??= app(InventoryStockAlertService::class)->currentStockValue($record->id);
+    }
+
+    /** @var \WeakMap<InventoryItem, array<string, mixed>|null>|null */
+    protected static ?\WeakMap $lastPriceCache = null;
+
+    /**
+     * Harga beli terakhir satu baris (dihitung sekali per render).
+     *
+     * @return array{price: float, date: \Illuminate\Support\Carbon, supplier: ?string, qty: float}|null
+     */
+    public static function lastPriceOf(InventoryItem $record): ?array
+    {
+        static::$lastPriceCache ??= new \WeakMap;
+
+        if (! static::$lastPriceCache->offsetExists($record)) {
+            static::$lastPriceCache[$record] = $record->isBucket() ? null : app(\App\Services\LastPurchasePriceService::class)->forItem($record->id);
+        }
+
+        return static::$lastPriceCache[$record];
     }
 
     /** 1.250,5 -- desimal hanya bila ada. */

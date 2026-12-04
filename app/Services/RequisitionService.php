@@ -396,10 +396,9 @@ class RequisitionService
         $lines = $requisition->lines()->get();
 
         foreach ($lines as $line) {
-            if ($line->rejectedQty() > 0 && blank($line->rejected_reason)) {
-                $blockers[] = $line->name.': '.$this->qty($line->rejectedQty()).' '.$line->unit.' ditolak tanpa alasan.';
-            }
-
+            // Kolom Ditolak/Alasan/Perlakuan dihapus dari form (revisi Des 2026):
+            // Diterima < Beli tidak lagi butuh alasan; perlakuannya ikut
+            // pengaturan requisition.reject_default_treatment.
             if ($line->receivedQty() > 0 && ($line->purchasePrice() === null || $line->purchasePrice() <= 0)) {
                 $blockers[] = $line->name.': harga beli belum diisi.';
             }
@@ -651,11 +650,6 @@ class RequisitionService
         } finally {
             InventoryItem::$priceChangeSource = $previous;
         }
-    }
-
-    protected function qty(float $value): string
-    {
-        return rtrim(rtrim(number_format($value, 4, ',', '.'), '0'), ',');
     }
 
     /**

@@ -88,6 +88,10 @@ class RequisitionForm extends Page implements HasForms
         $requisition = $this->getRequisition();
         // Baris yang memotong stok sub-menu jadi (Batch Sub-Menu): tidak dibeli.
         $subMenuStock = \App\Models\Recipe::query()->whereNotNull('stock_item_id')->pluck('stock_item_id')->flip();
+        // Harga beli terakhir per bahan sebagai pembanding saat mengisi Harga Beli.
+        $lastPrices = $requisition && $requisition->isApproved()
+            ? app(\App\Services\LastPurchasePriceService::class)->forItems($requisition->lines->pluck('inventory_item_id')->all())
+            : [];
 
         $this->form->fill([
             'supplier_id' => $requisition?->supplier_id,
@@ -95,6 +99,9 @@ class RequisitionForm extends Page implements HasForms
                 ? $requisition->lines->map(fn (RequisitionLine $line) => [
                     'id' => $line->id,
                     'from_stock' => $subMenuStock->has($line->inventory_item_id),
+                    'last_price' => $lastPrices[$line->inventory_item_id]['price'] ?? null,
+                    'last_price_date' => isset($lastPrices[$line->inventory_item_id]) ? $lastPrices[$line->inventory_item_id]['date']->format('d/m/Y') : null,
+                    'last_price_note' => isset($lastPrices[$line->inventory_item_id]) ? trim('Pembelian terakhir '.$lastPrices[$line->inventory_item_id]['date']->format('d/m/Y').' '.($lastPrices[$line->inventory_item_id]['supplier'] ? 'dari '.$lastPrices[$line->inventory_item_id]['supplier'] : '')) : null,
                     'name' => $line->name,
                     'unit' => $line->unit,
                     'required_qty' => (float) $line->required_qty,

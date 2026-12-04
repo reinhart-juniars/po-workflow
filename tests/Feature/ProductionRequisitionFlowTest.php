@@ -238,9 +238,7 @@ it('hanya memasukkan jumlah yang diterima layak ke ledger, bukan yang datang rus
     $service->recordReceivedQty($tepung->fresh(), 1.0);
     expect(fn () => $service->recordReceivedQty($tepung->fresh(), 2.0))->toThrow(RuntimeException::class, 'melebihi Beli');
 
-    // Yang ditolak wajib beralasan, dan belanja wajib punya cara pembayaran.
-    expect(fn () => $service->check($requisition->fresh()))->toThrow(RuntimeException::class, 'ditolak tanpa alasan');
-    $service->recordReceipt($tepung->fresh(), 1.0, 'datang rusak');
+    // Yang ditolak tidak lagi wajib beralasan (kolomnya dihapus, revisi Des 2026).
     bayarTunai($requisition->fresh());
     $service->check($requisition->fresh());
 
