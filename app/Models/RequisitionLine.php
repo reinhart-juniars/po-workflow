@@ -67,6 +67,12 @@ class RequisitionLine extends Model
         return $this->belongsTo(InventoryItem::class, 'inventory_item_id');
     }
 
+    /** Baris ini memotong stok sub-menu jadi (Batch Sub-Menu), bukan bahan yang dibeli. */
+    public function isSubMenuStock(): bool
+    {
+        return Recipe::query()->where('stock_item_id', $this->inventory_item_id)->exists();
+    }
+
     /** Pembelian bahan baku (kondisi Baik) yang dibuat otomatis saat Periksa. */
     public function inventoryPurchase(): BelongsTo
     {

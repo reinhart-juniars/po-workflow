@@ -176,10 +176,54 @@
       </div>
     @endif
 
+    {{-- Lunasi beberapa piutang sekaligus (revisi Des 2026): centang PO, pilih
+         akun kas & tanggal sekali. Centang di tabel memakai atribut form= supaya
+         form per baris tetap berdiri sendiri. --}}
+    <form method="POST" action="{{ route('accountingapp.periods.complete-bulk') }}" id="bulk-settle-form"
+          class="mx-5 mt-5 flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3"
+          onsubmit="return confirm('Lunasi ' + (this.dataset.count || 0) + ' piutang terpilih (' + (this.dataset.total || 'Rp 0') + ')?')">
+      @csrf
+      @foreach (['customer', 'po_number', 'urgency', 'date_from', 'date_to'] as $keep)
+        @if (filled(request($keep)))
+          <input type="hidden" name="{{ $keep }}" value="{{ request($keep) }}">
+        @endif
+      @endforeach
+      <div class="min-w-[12rem]">
+        <div class="text-xs font-medium text-slate-500">Terpilih</div>
+        <div class="text-sm font-semibold text-slate-900"><span data-bulk-count>0</span> PO · <span data-bulk-total>Rp 0</span></div>
+      </div>
+      <div>
+        <label class="form-label" for="bulk-settle-date">Tanggal pelunasan</label>
+        <input type="date" name="cash_received_at" id="bulk-settle-date" class="form-control"
+               value="{{ old('cash_received_at', now()->toDateString()) }}" max="{{ now()->toDateString() }}" required>
+      </div>
+      <div>
+        <label class="form-label" for="bulk-settle-account">Akun Kas</label>
+        <select name="cash_account_id" id="bulk-settle-account" class="form-control" required>
+          <option value="">Pilih Akun Kas</option>
+          @foreach($cashAccounts as $cashAccount)
+            <option value="{{ $cashAccount->id }}" @selected(old('cash_account_id') == $cashAccount->id)>
+              {{ $cashAccount->name }} ({{ $cashAccount->type === 'bank' ? 'Bank' : 'Tunai' }})
+            </option>
+          @endforeach
+        </select>
+      </div>
+      <button type="submit" class="btn-success" data-bulk-submit disabled>Lunasi Terpilih</button>
+      <p class="basis-full text-xs text-slate-500">
+        Customer membayar beberapa PO sekaligus? Cari nama customer, centang PO-nya (atau centang judul kolom untuk semua di halaman ini), lalu lunasi sekali klik.
+      </p>
+      @error('po_ids')
+        <p class="basis-full text-sm text-red-600">{{ $message }}</p>
+      @enderror
+    </form>
+
     <div class="overflow-x-auto">
       <table class="w-full text-sm">
         <thead class="bg-gray-50">
           <tr>
+            <th class="w-10 px-4 py-2">
+              <input type="checkbox" data-bulk-all aria-label="Pilih semua piutang di halaman ini">
+            </th>
             <th class="text-left px-4 py-2">Tanggal PO</th>
             <th class="text-left px-4 py-2">Nama Customer</th>
             <th class="text-left px-4 py-2">Pesanan</th>
@@ -196,6 +240,11 @@
               $isOverdue = is_numeric($days) && $days < 0;
             @endphp
             <tr class="border-t">
+              <td class="px-4 py-2">
+                <input type="checkbox" name="po_ids[]" value="{{ $po->id }}" form="bulk-settle-form"
+                       data-bulk-item data-amount="{{ (float) $po->total_amount }}"
+                       aria-label="Pilih {{ $po->po_number }}">
+              </td>
               <td class="px-4 py-2">
                 {{ optional($po->created_at)->format('d-m-Y') ?? '-' }}
                 <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500">
@@ -249,7 +298,7 @@
             </tr>
           @empty
             <tr>
-              <td colspan="7" class="px-4 py-6 text-center text-gray-500">
+              <td colspan="8" class="px-4 py-6 text-center text-gray-500">
                 @if (!empty($customerSearch) || !empty($poNumberSearch))
                   Tidak ada piutang outstanding yang cocok dengan filter pencarian.
                 @else
@@ -266,6 +315,40 @@
       {{ $periods->links() }}
     </div>
   </div>
+
+  <script>
+    (function () {
+      const form = document.getElementById('bulk-settle-form');
+      if (!form) return;
+      const items = Array.from(document.querySelectorAll('[data-bulk-item]'));
+      const all = document.querySelector('[data-bulk-all]');
+      const count = form.querySelector('[data-bulk-count]');
+      const total = form.querySelector('[data-bulk-total]');
+      const submit = form.querySelector('[data-bulk-submit]');
+      const rupiah = (v) => 'Rp ' + new Intl.NumberFormat('id-ID').format(Math.round(v));
+
+      const sync = () => {
+        const chosen = items.filter((item) => item.checked);
+        const sum = chosen.reduce((acc, item) => acc + Number(item.dataset.amount || 0), 0);
+        count.textContent = chosen.length;
+        total.textContent = rupiah(sum);
+        form.dataset.count = chosen.length;
+        form.dataset.total = rupiah(sum);
+        submit.disabled = chosen.length === 0;
+        if (all) {
+          all.checked = chosen.length > 0 && chosen.length === items.length;
+          all.indeterminate = chosen.length > 0 && chosen.length < items.length;
+        }
+      };
+
+      items.forEach((item) => item.addEventListener('change', sync));
+      all?.addEventListener('change', () => {
+        items.forEach((item) => { item.checked = all.checked; });
+        sync();
+      });
+      sync();
+    })();
+  </script>
 
   @endif
 @endsection

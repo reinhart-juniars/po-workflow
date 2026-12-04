@@ -88,11 +88,20 @@
             <tr wire:key="line-{{ $line['id'] }}">
                 <td>
                     <div class="sh-grid-name" title="{{ $line['name'] }}">{{ $line['name'] }}</div>
-                    <div class="sh-grid-unit">{{ $line['unit'] }}</div>
+                    <div class="sh-grid-unit">
+                        {{ $line['unit'] }}
+                        @if ($line['from_stock'] ?? false)
+                            &middot; <span title="Dipotong dari stok sub-menu hasil Batch Sub-Menu; tidak dibeli.">stok sub-menu</span>
+                        @endif
+                    </div>
                 </td>
                 <td class="num">{{ $qty($line['required_qty']) }}</td>
 
-                @if ($stage === 'draft')
+                @if ($stage === 'draft' && ($line['from_stock'] ?? false))
+                    <td class="num sh-grid-muted" title="Diambil dari stok sub-menu">{{ $qty($line['opening_stock_qty']) }}</td>
+                    <td class="num sh-grid-muted">0</td>
+                    <td class="num sh-grid-muted">{{ $rupiah($line['unit_price']) }}</td>
+                @elseif ($stage === 'draft')
                     <td class="num">
                         <input type="number" step="any" min="0" class="sh-grid-input" inputmode="decimal"
                             wire:model="data.lines.{{ $i }}.opening_stock_qty" x-on:input="suggest({{ $i }})" placeholder="0">
@@ -112,7 +121,13 @@
                 @endif
 
                 @if ($receivingVisible)
-                    @if ($stage === 'receiving')
+                    @if ($stage === 'receiving' && ($line['from_stock'] ?? false))
+                        <td class="num sh-grid-muted">0</td>
+                        <td class="num sh-grid-muted">0</td>
+                        <td class="sh-grid-muted">dari stok sub-menu</td>
+                        <td></td>
+                        <td></td>
+                    @elseif ($stage === 'receiving')
                         <td class="num">
                             <input type="number" step="any" min="0" class="sh-grid-input" inputmode="decimal"
                                 wire:model="data.lines.{{ $i }}.received_qty" placeholder="= beli">

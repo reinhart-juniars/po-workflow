@@ -57,6 +57,7 @@ class InventoryPurchase extends Model
         'purchase_bill_id',
         'transaction_date',
         'qty',
+        'stock_qty',
         'unit_cost',
         'total_value',
         'payment_type',
@@ -76,6 +77,7 @@ class InventoryPurchase extends Model
     protected $casts = [
         'transaction_date' => 'date',
         'qty' => 'decimal:2',
+        'stock_qty' => 'decimal:4',
         'unit_cost' => 'decimal:2',
         'total_value' => 'decimal:2',
         'condition_checked_at' => 'datetime',

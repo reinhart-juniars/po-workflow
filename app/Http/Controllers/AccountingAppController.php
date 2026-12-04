@@ -24,6 +24,7 @@ use App\Models\PurchaseOrder;
 use App\Models\SalesDailyClosing;
 use App\Models\User;
 use App\Services\BalanceSheetService;
+use App\Services\PurchaseStockSync;
 use App\Services\SalesActualService;
 use App\Services\SalesReportService;
 use App\Support\Settings\Settings;
@@ -716,7 +717,12 @@ class AccountingAppController extends Controller
 
         DB::transaction(function () use ($cashOut, $oldPayableId) {
             $this->syncPayableSettlementForCashOut($cashOut, $oldPayableId, null);
-            $cashOut->inventoryPurchase()?->delete();
+
+            if ($purchase = $cashOut->inventoryPurchase()->first()) {
+                app(PurchaseStockSync::class)->remove($purchase);
+                $purchase->delete();
+            }
+
             $cashOut->delete();
         });
 
@@ -2131,8 +2137,59 @@ class AccountingAppController extends Controller
             'cash_received_at' => ['nullable', 'date', 'before_or_equal:today'],
         ]);
 
-        $cashReceivedAt = ! empty($data['cash_received_at'])
-            ? Carbon::parse($data['cash_received_at'])->setTimeFrom(now())
+        $this->settleReceivable($po, (int) $data['cash_account_id'], $data['cash_received_at'] ?? null, $request);
+
+        return redirect()
+            ->route('accountingapp.periods.index')
+            ->with('success', "Piutang PO {$po->po_number} selesai dan masuk cash in.");
+    }
+
+    /**
+     * Lunasi beberapa piutang PO sekaligus dengan satu akun kas & tanggal.
+     *
+     * Semua atau tidak sama sekali: bila satu PO terpilih ternyata sudah
+     * lunas / bukan piutang selesai, tidak ada yang diubah, supaya accounting
+     * tidak perlu menebak mana yang sudah masuk.
+     */
+    public function periodsCompleteBulk(Request $request)
+    {
+        $data = $request->validate([
+            'po_ids' => ['required', 'array', 'min:1', 'max:200'],
+            'po_ids.*' => ['integer', 'distinct'],
+            'cash_account_id' => ['required', 'exists:cash_accounts,id'],
+            'cash_received_at' => ['required', 'date', 'before_or_equal:today'],
+        ], [
+            'po_ids.required' => 'Centang minimal satu piutang yang dilunasi.',
+            'po_ids.min' => 'Centang minimal satu piutang yang dilunasi.',
+        ]);
+
+        $ids = collect($data['po_ids'])->map(fn ($id) => (int) $id)->unique()->values();
+        $open = PurchaseOrder::query()->openReceivable()->whereNull('cash_received_at')->whereIn('id', $ids)->get();
+
+        if ($open->count() !== $ids->count()) {
+            $bad = PurchaseOrder::query()->whereIn('id', $ids->diff($open->pluck('id')))->pluck('po_number')->filter()->implode(', ');
+
+            throw ValidationException::withMessages([
+                'po_ids' => 'Tidak ada yang dilunasi: '.($bad !== '' ? 'PO '.$bad : 'sebagian PO').' bukan piutang terbuka (mungkin sudah lunas). Muat ulang halaman lalu pilih lagi.',
+            ]);
+        }
+
+        DB::transaction(function () use ($open, $data, $request) {
+            foreach ($open as $po) {
+                $this->settleReceivable($po, (int) $data['cash_account_id'], $data['cash_received_at'], $request);
+            }
+        });
+
+        return redirect()
+            ->route('accountingapp.periods.index', array_filter($request->only(['customer', 'po_number', 'urgency', 'date_from', 'date_to'])))
+            ->with('success', $open->count().' piutang (Rp '.number_format((float) $open->sum('total_amount'), 0, ',', '.').') ditandai lunas dan masuk cash in.');
+    }
+
+    /** Tandai satu piutang PO lunas: kas masuk, ongkir jadi pendapatan, tercatat di audit log. */
+    protected function settleReceivable(PurchaseOrder $po, int $cashAccountId, ?string $cashReceivedOn, Request $request): void
+    {
+        $cashReceivedAt = ! empty($cashReceivedOn)
+            ? Carbon::parse($cashReceivedOn)->setTimeFrom(now())
             : now();
 
         $before = [
@@ -2147,7 +2204,7 @@ class AccountingAppController extends Controller
 
         $po->cash_received_at = $cashReceivedAt;
         $po->cash_received_by = $this->currentUserId();
-        $po->cash_account_id = $data['cash_account_id'];
+        $po->cash_account_id = $cashAccountId;
         $po->receivable_status = 'paid';
         $po->updated_by = $this->currentUserId();
         $po->save();
@@ -2179,10 +2236,6 @@ class AccountingAppController extends Controller
             ],
             'ip_address' => $request->ip(),
         ]);
-
-        return redirect()
-            ->route('accountingapp.periods.index')
-            ->with('success', "Piutang PO {$po->po_number} selesai dan masuk cash in.");
     }
 
     protected function buildReceivablesMonitoringData(Request $request, bool $paginate): array
@@ -3108,6 +3161,8 @@ class AccountingAppController extends Controller
             throw ValidationException::withMessages($messages);
         }
 
+        // Accounting hanya mencatat rupiah; jumlah barang dicatat tim inventory
+        // (Tagihan Pembelian / Form Kebutuhan, atau Jumlah Masuk Stok di panel).
         return [
             'inventory_item_id' => (int) $data['inventory_item_id'],
             'qty' => 1.0,
@@ -3275,19 +3330,31 @@ class AccountingAppController extends Controller
 
     protected function syncInventoryPurchaseForCashOut(CashOut $cashOut, ?array $inventoryData, ?string $notes = null): void
     {
+        $stock = app(PurchaseStockSync::class);
+
         if ($inventoryData === null) {
-            $cashOut->inventoryPurchase()?->delete();
+            if ($purchase = $cashOut->inventoryPurchase()->first()) {
+                $stock->remove($purchase);
+                $purchase->delete();
+            }
 
             return;
         }
 
-        InventoryPurchase::updateOrCreate(
+        // Jumlah barang yang sudah diisi tim inventory dipertahankan saat
+        // accounting mengubah rupiahnya; harga per satuan ikut nilai baru.
+        $existing = $cashOut->inventoryPurchase()->first();
+        $keepQty = $existing && $existing->stock_qty !== null
+            && (int) $existing->inventory_item_id === (int) $inventoryData['inventory_item_id'];
+
+        $purchase = InventoryPurchase::updateOrCreate(
             ['cash_out_id' => $cashOut->id],
             [
                 'inventory_item_id' => $inventoryData['inventory_item_id'],
                 'transaction_date' => $cashOut->expense_date,
-                'qty' => $inventoryData['qty'],
-                'unit_cost' => $inventoryData['unit_cost'],
+                'qty' => $keepQty ? (float) $existing->qty : $inventoryData['qty'],
+                'stock_qty' => $keepQty ? (float) $existing->stock_qty : null,
+                'unit_cost' => $keepQty ? round($inventoryData['amount'] / (float) $existing->stock_qty, 2) : $inventoryData['unit_cost'],
                 'total_value' => $inventoryData['amount'],
                 'payment_type' => 'cash',
                 'payable_id' => null,
@@ -3297,6 +3364,8 @@ class AccountingAppController extends Controller
                 'updated_by' => $this->currentUserId(),
             ]
         );
+
+        $stock->sync($purchase, $this->currentUserId());
     }
 
     protected function createInventoryPurchasePayableFromExpense(

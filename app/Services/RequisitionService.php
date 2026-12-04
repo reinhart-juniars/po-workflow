@@ -8,6 +8,7 @@ use App\Models\InventoryMovement;
 use App\Models\InventoryPurchase;
 use App\Models\ProductionOrder;
 use App\Models\PurchaseBill;
+use App\Models\Recipe;
 use App\Models\Requisition;
 use App\Models\RequisitionLine;
 use App\Models\Supplier;
@@ -70,7 +71,9 @@ class RequisitionService
                 $order->unsetRelation('lines');
             }
 
-            $requirements = $this->orders->requirements($order);
+            // Sub-menu stok dipotong dari stoknya dulu (revisi Des 2026); jatah
+            // form ini sendiri tidak dihitung sebagai milik SPK lain.
+            $requirements = $this->orders->requirements($order, app(SubMenuStockService::class)->planFor($requisition->id));
             $existing = $requisition->lines()->get()->keyBy('inventory_item_id');
             $seen = [];
             $sort = 0;
@@ -86,12 +89,18 @@ class RequisitionService
 
                 $line = $existing->get($row['inventory_item_id']);
 
+                // Sub-menu dari stok tidak dibeli: Stok Awal = yang dipotong, Beli 0.
+                if ($row['from_stock'] ?? false) {
+                    $attributes['opening_stock_qty'] = $row['qty'];
+                    $attributes['purchase_qty'] = 0;
+                }
+
                 if ($line) {
                     $line->fill($attributes);
 
                     // Beli mengikuti rumus lagi hanya bila belum pernah disunting
                     // tangan, yaitu masih sama dengan saran dari angka lama.
-                    if ($this->wasSuggested($line)) {
+                    if (! ($row['from_stock'] ?? false) && $this->wasSuggested($line)) {
                         $line->purchase_qty = $line->suggestedPurchaseQty();
                     }
 
@@ -100,12 +109,22 @@ class RequisitionService
                     $line = $requisition->lines()->create($attributes + [
                         'inventory_item_id' => $row['inventory_item_id'],
                     ]);
-                    $line->purchase_qty = $line->suggestedPurchaseQty();
-                    $line->save();
+
+                    if (! ($row['from_stock'] ?? false)) {
+                        $line->purchase_qty = $line->suggestedPurchaseQty();
+                        $line->save();
+                    }
                 }
 
                 $seen[] = $row['inventory_item_id'];
             }
+
+            $requisition->lines()
+                ->whereNotIn('inventory_item_id', $seen)
+                ->whereIn('inventory_item_id', Recipe::query()->whereNotNull('stock_item_id')->select('stock_item_id'))
+                ->whereNull('actual_used_qty')
+                ->whereNull('remaining_qty')
+                ->delete();
 
             $requisition->lines()
                 ->whereNotIn('inventory_item_id', $seen)
@@ -130,6 +149,7 @@ class RequisitionService
     public function fillOpeningStock(RequisitionLine $line, ?float $openingStockQty): RequisitionLine
     {
         $this->assertDraft($line->requisition);
+        $this->assertNotSubMenuStock($line);
 
         $line->opening_stock_qty = $openingStockQty;
         $line->purchase_qty = $line->suggestedPurchaseQty();
@@ -142,6 +162,7 @@ class RequisitionService
     public function overridePurchaseQty(RequisitionLine $line, float $purchaseQty): RequisitionLine
     {
         $this->assertDraft($line->requisition);
+        $this->assertNotSubMenuStock($line);
 
         if ($purchaseQty < 0) {
             throw new RuntimeException('Jumlah beli tidak boleh negatif.');
@@ -264,6 +285,10 @@ class RequisitionService
 
         if ($receivedQty !== null && $receivedQty < 0) {
             throw new RuntimeException('Jumlah diterima tidak boleh negatif.');
+        }
+
+        if ($receivedQty !== null && $receivedQty > 0) {
+            $this->assertNotSubMenuStock($line);
         }
 
         if ($receivedQty !== null && $receivedQty > (float) $line->purchase_qty + 0.00005) {
@@ -474,7 +499,9 @@ class RequisitionService
                 // harga master saat form disusun.
                 $buyPrice = $line->purchasePrice();
 
-                if (in_array($line->inventory_item_id, $fresh, true) && $line->opening_stock_qty !== null) {
+                // Stok Awal baris sub-menu stok diisi sistem dari jatah stoknya,
+                // bukan hitungan dapur: tidak pernah jadi Saldo Awal.
+                if (in_array($line->inventory_item_id, $fresh, true) && $line->opening_stock_qty !== null && ! $line->isSubMenuStock()) {
                     $this->ledger->post(
                         $line->inventory_item_id,
                         InventoryMovement::TYPE_OPENING,
@@ -640,6 +667,14 @@ class RequisitionService
     public function linkPurchase(Requisition $requisition, InventoryPurchase $purchase): void
     {
         $purchase->update(['requisition_id' => $requisition->id]);
+    }
+
+    /** Sub-menu stok dipotong dari stok jadinya; tidak dibeli dan Stok Awal-nya diisi sistem. */
+    protected function assertNotSubMenuStock(RequisitionLine $line): void
+    {
+        if ($line->isSubMenuStock()) {
+            throw new RuntimeException($line->name.' diambil dari stok sub-menu, tidak dibeli. Kalau stoknya kurang, buat batch di Produksi › Batch Sub-Menu lalu Segarkan Kebutuhan.');
+        }
     }
 
     protected function assertDraft(Requisition $requisition): void

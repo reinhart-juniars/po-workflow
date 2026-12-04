@@ -16,23 +16,46 @@ use Illuminate\Support\Collection;
  * Sistem ini melacak stok dalam rupiah, bukan kuantitas, sehingga ambangnya
  * pun rupiah (InventoryItem::minimum_stock_value).
  *
- * Nilai stok berjalan dihitung dari opname terakhir ditambah pembelian yang
- * masuk setelahnya. Pemakaian di antara dua opname tidak diketahui -- dalam
- * model residual, pemakaian baru ketahuan saat opname berikutnya dilakukan.
- * Konsekuensinya nilai ini cenderung lebih tinggi dari stok sebenarnya,
- * sehingga alert menyala terlambat, bukan terlalu dini. Sifat ini hilang di
- * Phase 3 saat pemakaian dicatat sebagai mutasi keluar per SPK.
+ * Dua cara menghitung nilai stok berjalan:
+ *
+ *  - Bahan Kartu Stok (bahan detail di bawah Bahan Baku/Kemasan) yang sudah
+ *    punya gerakan: saldo kartu stok x harga satuan berlaku. Pembelian,
+ *    pemakaian SPK, dan Opname Bahan langsung terbaca (revisi Des 2026;
+ *    sebelumnya kolom ini memakai rumus lama sehingga opname dan pemakaian
+ *    tidak pernah mengubahnya).
+ *  - Bucket & item lain: opname terakhir ditambah pembelian yang masuk
+ *    setelahnya. Pemakaian di antara dua opname tidak diketahui, jadi nilai
+ *    ini cenderung lebih tinggi dari stok sebenarnya -- alert menyala
+ *    terlambat, bukan terlalu dini.
  */
 class InventoryStockAlertService
 {
+    public function __construct(
+        protected InventoryLedgerService $ledger,
+    ) {}
+
     /**
-     * Nilai stok berjalan sebuah item pada tanggal tertentu.
+     * Nilai stok berjalan sebuah item pada tanggal tertentu. `qty` hanya
+     * terisi untuk bahan yang dihitung dari kartu stok.
      *
-     * @return array{value: float, basis: string, basis_date: Carbon|null}
+     * @return array{value: float, qty: float|null, basis: string, basis_date: Carbon|null}
      */
     public function currentStockValue(int $itemId, ?CarbonInterface $asOf = null): array
     {
         $asOf = $asOf ? Carbon::parse($asOf) : Carbon::now();
+
+        $item = InventoryItem::query()->with('parent:id,category')->find($itemId, ['id', 'parent_id', 'unit_price', 'pack_price', 'pack_qty']);
+
+        if ($item?->isStockIngredient() && $this->ledger->hasHistory($itemId)) {
+            $qty = $this->ledger->balance($itemId, $asOf->toDateString());
+
+            return [
+                'value' => round($qty * (float) ($item->effectiveUnitPrice() ?? 0), 2),
+                'qty' => $qty,
+                'basis' => 'kartu_stok',
+                'basis_date' => null,
+            ];
+        }
 
         $opname = StockOpname::query()
             ->where('inventory_item_id', $itemId)
@@ -55,6 +78,7 @@ class InventoryStockAlertService
 
             return [
                 'value' => round((float) $opname->total_value + $purchases, 2),
+                'qty' => null,
                 'basis' => 'opname',
                 'basis_date' => $opname->opname_date,
             ];
@@ -68,6 +92,7 @@ class InventoryStockAlertService
 
         return [
             'value' => round($opening + (float) $purchaseQuery->sum('total_value'), 2),
+            'qty' => null,
             'basis' => 'saldo_awal',
             'basis_date' => null,
         ];

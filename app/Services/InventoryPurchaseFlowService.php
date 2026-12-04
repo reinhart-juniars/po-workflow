@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\ResolvesCentralExpenseLocation;
 use App\Models\CashAccount;
 use App\Models\CashOut;
 use App\Models\ExpenseCategory;
+use App\Models\InventoryItem;
 use App\Models\InventoryPurchase;
 use App\Models\Payable;
 use App\Models\Supplier;
@@ -27,6 +28,10 @@ class InventoryPurchaseFlowService
 {
     use ResolvesCentralExpenseLocation;
 
+    public function __construct(
+        protected PurchaseStockSync $stock,
+    ) {}
+
     /**
      * Simpan perubahan pembelian beserta jurnal kas/hutangnya.
      *
@@ -37,13 +42,15 @@ class InventoryPurchaseFlowService
         $this->assertNotOnBill($purchase);
         $data = $this->normalize($data);
         $this->assertFlowRequirements($data);
+        $quantity = $this->resolveQuantity($purchase, $data);
 
-        DB::transaction(function () use ($purchase, $data, $actorId) {
+        DB::transaction(function () use ($purchase, $data, $actorId, $quantity) {
             $purchase->update([
                 'inventory_item_id' => $data['inventory_item_id'],
                 'transaction_date' => $data['transaction_date'],
-                'qty' => 1.0,
-                'unit_cost' => (float) $data['total_cost'],
+                'qty' => $quantity['qty'],
+                'stock_qty' => $quantity['stock_qty'],
+                'unit_cost' => $quantity['unit_cost'],
                 'total_value' => (float) $data['total_cost'],
                 'payment_type' => $data['payment_type'],
                 'condition' => $data['condition'] ?? $purchase->condition ?? InventoryPurchase::CONDITION_GOOD,
@@ -60,9 +67,46 @@ class InventoryPurchaseFlowService
             ]);
 
             $this->syncFinancialFlow($purchase, $data, $actorId);
+            $this->stock->sync($purchase->refresh(), $actorId);
         });
 
         return $purchase->refresh();
+    }
+
+    /**
+     * Jumlah & harga satuan yang disimpan untuk pembelian yang disunting.
+     *
+     * Accounting hanya mencatat rupiah; jumlah barang milik tim inventory.
+     *
+     *  - kartu stoknya dipegang Form Kebutuhan / Tagihan: jumlah aslinya
+     *    dipertahankan, hanya harga satuannya mengikuti nilai baru;
+     *  - bahan Kartu Stok dengan Jumlah Masuk Stok (diisi inventory di panel,
+     *    opsional): jumlah itu masuk kartu stok. Form yang tidak mengirim
+     *    stock_qty (form accounting) mempertahankan jumlah yang sudah ada;
+     *  - selain itu: nominal saja, qty 1, tidak masuk kartu stok.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{qty: float, stock_qty: ?float, unit_cost: float}
+     */
+    public function resolveQuantity(InventoryPurchase $purchase, array $data): array
+    {
+        $total = (float) $data['total_cost'];
+
+        if ($this->stock->managedElsewhere($purchase) && (float) $purchase->qty > 0) {
+            return ['qty' => (float) $purchase->qty, 'stock_qty' => $purchase->stock_qty === null ? null : (float) $purchase->stock_qty, 'unit_cost' => round($total / (float) $purchase->qty, 2)];
+        }
+
+        $item = InventoryItem::query()->with('parent')->find($data['inventory_item_id']);
+        $stockQty = array_key_exists('stock_qty', $data)
+            ? (filled($data['stock_qty']) ? round((float) $data['stock_qty'], 4) : null)
+            // Bahan berganti: jumlah lama tidak lagi bermakna.
+            : ((int) $purchase->inventory_item_id === (int) $data['inventory_item_id'] && $purchase->stock_qty !== null ? (float) $purchase->stock_qty : null);
+
+        if (! $item?->isStockIngredient() || $stockQty === null || $stockQty <= 0) {
+            return ['qty' => 1.0, 'stock_qty' => null, 'unit_cost' => $total];
+        }
+
+        return ['qty' => round($stockQty, 2), 'stock_qty' => $stockQty, 'unit_cost' => round($total / $stockQty, 2)];
     }
 
     /**
@@ -128,6 +172,7 @@ class InventoryPurchaseFlowService
                 ]);
             }
 
+            $this->stock->remove($purchase);
             $purchase->cashOut?->delete();
             $purchase->payable?->delete();
             $purchase->delete();

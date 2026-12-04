@@ -208,20 +208,27 @@ class InventoryItemResource extends Resource
                     ->placeholder('Tidak dipantau')
                     ->sortable(),
 
-                // Nilai stok berjalan tidak tersimpan sebagai kolom -- dihitung
-                // dari opname terakhir ditambah pembelian sesudahnya.
+                // Stok berjalan tidak tersimpan sebagai kolom: bahan Kartu Stok
+                // dibaca dari saldo kartu stok (pembelian, pemakaian SPK, Opname
+                // Bahan), bucket dari opname terakhir + pembelian sesudahnya.
+                TextColumn::make('stock_qty')
+                    ->label('Stok')
+                    ->state(fn (InventoryItem $record) => static::stockOf($record)['qty'])
+                    ->formatStateUsing(fn ($state, InventoryItem $record) => static::formatQty((float) $state).' '.$record->unit)
+                    ->placeholder(fn (InventoryItem $record) => $record->isBucket() ? 'nilai saja' : 'belum tercatat')
+                    ->color(fn ($state) => $state !== null && (float) $state < 0 ? 'danger' : null)
+                    ->alignEnd(),
+
                 TextColumn::make('stock_value')
                     ->label('Nilai Stok')
-                    ->state(fn (InventoryItem $record) => app(InventoryStockAlertService::class)
-                        ->currentStockValue($record->id)['value'])
+                    ->state(fn (InventoryItem $record) => static::stockOf($record)['value'])
                     ->money('IDR', locale: 'id')
                     ->color(fn ($state, InventoryItem $record) => $record->minimum_stock_value !== null
                         && (float) $state < (float) $record->minimum_stock_value
                             ? 'danger'
                             : null)
                     ->description(fn (InventoryItem $record) => $record->minimum_stock_value !== null
-                        && (float) app(InventoryStockAlertService::class)->currentStockValue($record->id)['value']
-                            < (float) $record->minimum_stock_value
+                        && (float) static::stockOf($record)['value'] < (float) $record->minimum_stock_value
                                 ? 'Di bawah minimum'
                                 : null),
 
@@ -282,6 +289,30 @@ class InventoryItemResource extends Resource
                     }),
             ])
             ->defaultSort('name');
+    }
+
+    /** @var \WeakMap<InventoryItem, array{value: float, qty: float|null, basis: string, basis_date: mixed}>|null */
+    protected static ?\WeakMap $stockCache = null;
+
+    /**
+     * Stok berjalan satu baris, dihitung sekali per render (kolom Stok, Nilai
+     * Stok, dan keterangannya membaca angka yang sama).
+     *
+     * @return array{value: float, qty: float|null, basis: string, basis_date: mixed}
+     */
+    public static function stockOf(InventoryItem $record): array
+    {
+        static::$stockCache ??= new \WeakMap;
+
+        return static::$stockCache[$record] ??= app(InventoryStockAlertService::class)->currentStockValue($record->id);
+    }
+
+    /** 1.250,5 -- desimal hanya bila ada. */
+    public static function formatQty(float $qty): string
+    {
+        $formatted = number_format($qty, 2, ',', '.');
+
+        return str_contains($formatted, ',') ? rtrim(rtrim($formatted, '0'), ',') : $formatted;
     }
 
     /**

@@ -65,10 +65,15 @@ class RecipeCostService
     /**
      * Kebutuhan bahan untuk memproduksi sejumlah hasil.
      *
+     * Dengan $stock (penyusunan Form Kebutuhan SPK), sub-menu yang dikelola
+     * sebagai stok dipotong dari stoknya lebih dulu: baris item stok
+     * sub-menu ikut muncul (`from_stock` = true), dan hanya kekurangannya
+     * yang diurai jadi bahan mentah.
+     *
      * @param  float  $quantity  Jumlah yang ingin diproduksi, dalam satuan hasil resep.
      * @return array{rows: Collection<int, array<string, mixed>>, total_cost: float, issues: array<int, string>, has_cycle: bool, has_unmatched: bool}
      */
-    public function requirements(Recipe $recipe, float $quantity): array
+    public function requirements(Recipe $recipe, float $quantity, ?SubMenuStockPlan $stock = null): array
     {
         $yield = (float) $recipe->yield_qty;
 
@@ -89,7 +94,7 @@ class RecipeCostService
         $issues = [];
         $flags = ['cycle' => false, 'unmatched' => false];
 
-        $this->accumulate($recipe, $quantity / $yield, [], $accumulator, $issues, $flags);
+        $this->accumulate($recipe, $quantity / $yield, [], $accumulator, $issues, $flags, $stock);
 
         $rows = collect($accumulator)
             ->sortByDesc('total_cost')
@@ -530,7 +535,8 @@ class RecipeCostService
         array $visiting,
         array &$accumulator,
         array &$issues,
-        array &$flags
+        array &$flags,
+        ?SubMenuStockPlan $stock = null,
     ): void {
         if (in_array($recipe->id, $visiting, true)) {
             $flags['cycle'] = true;
@@ -572,7 +578,32 @@ class RecipeCostService
                     continue;
                 }
 
-                $this->accumulate($sub, $converted / $subYield, $visiting, $accumulator, $issues, $flags);
+                // Sub-menu stok: potong stok jadinya dulu, urai kekurangannya saja.
+                if ($stock !== null && ($taken = $stock->take($sub, $converted)) > 0) {
+                    $stockItem = $stock->stockItem($sub);
+                    $price = $stockItem?->effectiveUnitPrice();
+                    $key = $stockItem->id;
+
+                    $accumulator[$key] ??= [
+                        'inventory_item_id' => $stockItem->id,
+                        'name' => $stockItem->name,
+                        'unit' => $stockItem->unit,
+                        'qty' => 0.0,
+                        'unit_price' => $price,
+                        'total_cost' => 0.0,
+                        'from_stock' => true,
+                    ];
+                    $accumulator[$key]['qty'] = round($accumulator[$key]['qty'] + $taken, 4);
+                    $accumulator[$key]['total_cost'] = round($accumulator[$key]['qty'] * (float) ($price ?? 0), 2);
+
+                    $converted = round($converted - $taken, 4);
+
+                    if ($converted <= 0) {
+                        continue;
+                    }
+                }
+
+                $this->accumulate($sub, $converted / $subYield, $visiting, $accumulator, $issues, $flags, $stock);
 
                 continue;
             }

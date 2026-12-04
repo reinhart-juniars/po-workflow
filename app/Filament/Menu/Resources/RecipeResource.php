@@ -450,6 +450,29 @@ class RecipeResource extends Resource
                     ->toggle()
                     ->query(fn ($query) => $query->whereHas('items', fn ($items) => $items->unmatched())),
 
+                // Audit harga (revisi Des 2026): Harga Jual Target di luar kewajaran.
+                Tables\Filters\Filter::make('rentang_harga_jual')
+                    // Ditumpuk selebar kotak filter lain (dropdown filter resep satu kolom).
+                    ->form([
+                        MasterMenuResource::priceBound('dari', 'Harga jual target dari', '0'),
+                        MasterMenuResource::priceBound('sampai', 'Harga jual target sampai', 'tanpa batas'),
+                    ])
+                    ->query(fn ($query, array $data) => $query
+                        ->when(filled($data['dari'] ?? null), fn ($q) => $q->where('target_price', '>=', (float) $data['dari']))
+                        ->when(filled($data['sampai'] ?? null), fn ($q) => $q->where('target_price', '<=', (float) $data['sampai'])))
+                    ->indicateUsing(function (array $data): ?string {
+                        $fmt = fn ($v) => 'Rp '.number_format((float) $v, 0, ',', '.');
+                        $from = filled($data['dari'] ?? null) ? $fmt($data['dari']) : null;
+                        $to = filled($data['sampai'] ?? null) ? $fmt($data['sampai']) : null;
+
+                        return match (true) {
+                            $from && $to => 'Harga jual target: '.$from.' – '.$to,
+                            (bool) $from => 'Harga jual target ≥ '.$from,
+                            (bool) $to => 'Harga jual target ≤ '.$to,
+                            default => null,
+                        };
+                    }),
+
                 Tables\Filters\TernaryFilter::make('is_active')
                     ->label('Status')
                     ->placeholder('Semua')

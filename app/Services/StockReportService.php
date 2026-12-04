@@ -74,8 +74,10 @@ class StockReportService
             ->map(function (InventoryItem $item) use ($opening, $period) {
                 $moves = ($period[$item->id] ?? collect())->pluck('qty', 'type')->map(fn ($qty) => (float) $qty);
                 $open = round((float) ($opening[$item->id] ?? 0), 4);
-                $in = round((float) ($moves[InventoryMovement::TYPE_PURCHASE] ?? 0) + (float) ($moves[InventoryMovement::TYPE_OPENING] ?? 0), 4);
-                $out = round(-(float) ($moves[InventoryMovement::TYPE_USAGE] ?? 0), 4);
+                // Batch Sub-Menu: hasil batch = masuk, bahan yang dipakai batch = keluar.
+                $batch = (float) ($moves[InventoryMovement::TYPE_BATCH] ?? 0);
+                $in = round((float) ($moves[InventoryMovement::TYPE_PURCHASE] ?? 0) + (float) ($moves[InventoryMovement::TYPE_OPENING] ?? 0) + max($batch, 0), 4);
+                $out = round(-(float) ($moves[InventoryMovement::TYPE_USAGE] ?? 0) - min($batch, 0), 4);
                 $mutation = round((float) ($moves[InventoryMovement::TYPE_ADJUSTMENT] ?? 0), 4);
 
                 return [
