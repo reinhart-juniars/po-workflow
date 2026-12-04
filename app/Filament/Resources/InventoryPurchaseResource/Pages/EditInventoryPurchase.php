@@ -37,6 +37,9 @@ class EditInventoryPurchase extends EditRecord
         $data['expense_category_id'] = $record->cashOut?->expense_category_id;
         $data['cash_account_id'] = $record->cashOut?->cash_account_id;
         $data['due_date'] = $record->payable?->due_date;
+        // Pembelian nominal lama (qty 1) sengaja dibiarkan kosong supaya
+        // jumlah sebenarnya diisi, bukan "1" yang terbawa.
+        $data['stock_qty'] = $record->stock_qty === null ? null : (float) $record->stock_qty;
 
         return $data;
     }

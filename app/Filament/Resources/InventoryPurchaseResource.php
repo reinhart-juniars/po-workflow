@@ -8,6 +8,7 @@ use App\Models\ExpenseCategory;
 use App\Models\InventoryItem;
 use App\Models\InventoryPurchase;
 use App\Models\PeriodClosing;
+use App\Services\PurchaseStockSync;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Forms\Get;
@@ -62,6 +63,7 @@ class InventoryPurchaseResource extends Resource
                             ->options(fn () => InventoryItem::query()->orderBy('name')->pluck('name', 'id'))
                             ->required()
                             ->searchable()
+                            ->live()
                             ->native(false),
 
                         Forms\Components\DatePicker::make('transaction_date')
@@ -78,6 +80,18 @@ class InventoryPurchaseResource extends Resource
                             ->numeric()
                             ->required()
                             ->minValue(0.01),
+
+                        // Bahan Kartu Stok: jumlahnya ikut masuk kartu stok
+                        // (PurchaseStockSync), jadi wajib dan dalam satuan bahan.
+                        Forms\Components\TextInput::make('stock_qty')
+                            ->label('Jumlah Masuk Stok')
+                            ->numeric()
+                            ->minValue(0.0001)
+                            ->step('any')
+                            ->required()
+                            ->suffix(fn (Get $get) => InventoryItem::query()->whereKey($get('inventory_item_id'))->value('unit'))
+                            ->helperText('Dalam satuan bahan. Jumlah ini masuk Kartu Stok; harga per satuan = nilai pembelian ÷ jumlah.')
+                            ->visible(fn (Get $get, ?InventoryPurchase $record) => static::needsStockQty($get('inventory_item_id'), $record)),
 
                         Forms\Components\Select::make('payment_type')
                             ->label('Jenis Pembayaran')
@@ -274,6 +288,9 @@ class InventoryPurchaseResource extends Resource
                             'condition_checked_by' => Auth::id(),
                         ]);
 
+                        // Barang Tidak Baik keluar dari kartu stok; kembali Baik, masuk lagi.
+                        app(PurchaseStockSync::class)->sync($record, Auth::id());
+
                         Notification::make()
                             ->success()
                             ->title('Kondisi barang tersimpan')
@@ -294,6 +311,20 @@ class InventoryPurchaseResource extends Resource
                     ->visible(fn (InventoryPurchase $record) => $record->purchase_bill_id === null && (Auth::user()?->hasAnyRole(['owner', 'superadmin']) ?? false)),
             ])
             ->defaultSort('transaction_date', 'desc');
+    }
+
+    /** Field Jumlah Masuk Stok tampil untuk bahan Kartu Stok yang kartunya tidak dipegang dokumen lain. */
+    public static function needsStockQty(mixed $itemId, ?InventoryPurchase $record): bool
+    {
+        if (blank($itemId)) {
+            return false;
+        }
+
+        if ($record && app(PurchaseStockSync::class)->managedElsewhere($record)) {
+            return false;
+        }
+
+        return (bool) InventoryItem::query()->with('parent')->find($itemId)?->isStockIngredient();
     }
 
     /** Periode akuntansi bulan tersebut sudah ditutup. */

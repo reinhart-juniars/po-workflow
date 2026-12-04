@@ -21,10 +21,10 @@
 
       <div>
         <label class="form-label">Item</label>
-        <select name="inventory_item_id" class="form-control" required>
+        <select name="inventory_item_id" id="purchase-item" class="form-control" required>
           <option value="">Pilih Item</option>
           @foreach($items as $item)
-            <option value="{{ $item->id }}" @selected((string) old('inventory_item_id', $inventoryPurchase->inventory_item_id) === (string) $item->id)>
+            <option value="{{ $item->id }}" data-unit="{{ $item->unit }}" data-stock="{{ ! $stockManagedElsewhere && $item->isStockIngredient() ? 1 : 0 }}" @selected((string) old('inventory_item_id', $inventoryPurchase->inventory_item_id) === (string) $item->id)>
               {{ $item->name }} ({{ $item->unit }}) - {{ $item->categoryLabel() }}
             </option>
           @endforeach
@@ -37,6 +37,8 @@
                value="{{ old('transaction_date', $inventoryPurchase->transaction_date->toDateString()) }}"
                class="form-control" required>
       </div>
+
+      @include('partials.stock-qty-field', ['name' => 'stock_qty', 'id' => 'purchase-stock-qty', 'select' => 'purchase-item', 'value' => old('stock_qty', $inventoryPurchase->stock_qty === null ? null : (float) $inventoryPurchase->stock_qty)])
 
       <div>
         <label class="form-label">Total Cost</label>

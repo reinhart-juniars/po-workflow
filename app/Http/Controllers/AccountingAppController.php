@@ -24,6 +24,7 @@ use App\Models\PurchaseOrder;
 use App\Models\SalesDailyClosing;
 use App\Models\User;
 use App\Services\BalanceSheetService;
+use App\Services\PurchaseStockSync;
 use App\Services\SalesActualService;
 use App\Services\SalesReportService;
 use App\Support\Settings\Settings;
@@ -371,6 +372,7 @@ class AccountingAppController extends Controller
             ->orderBy('name', 'asc')
             ->get();
         $inventoryItems = InventoryItem::query()
+            ->with('parent')
             ->where('is_active', '=', true, 'and')
             ->orderBy('name', 'asc')
             ->get();
@@ -408,6 +410,7 @@ class AccountingAppController extends Controller
             'payable_id' => ['nullable', 'exists:payables,id'],
             'inventory_item_id' => ['nullable', 'exists:inventory_items,id'],
             'inventory_unit_cost' => ['nullable', 'numeric', 'gt:0'],
+            'inventory_stock_qty' => ['nullable', 'numeric', 'gt:0'],
             'payment_type' => ['nullable', Rule::in(['cash', 'payable'])],
             'due_date' => ['nullable', 'date'],
             'supplier_name' => ['nullable', 'string', 'max:255'],
@@ -541,6 +544,7 @@ class AccountingAppController extends Controller
             ->orderBy('name', 'asc')
             ->get();
         $inventoryItems = InventoryItem::query()
+            ->with('parent')
             ->where('is_active', '=', true, 'and')
             ->orderBy('name', 'asc')
             ->get();
@@ -583,6 +587,7 @@ class AccountingAppController extends Controller
             'payable_id' => ['nullable', 'exists:payables,id'],
             'inventory_item_id' => ['nullable', 'exists:inventory_items,id'],
             'inventory_unit_cost' => ['nullable', 'numeric', 'gt:0'],
+            'inventory_stock_qty' => ['nullable', 'numeric', 'gt:0'],
             'supplier_name' => ['nullable', 'string', 'max:255'],
         ]);
 
@@ -716,7 +721,12 @@ class AccountingAppController extends Controller
 
         DB::transaction(function () use ($cashOut, $oldPayableId) {
             $this->syncPayableSettlementForCashOut($cashOut, $oldPayableId, null);
-            $cashOut->inventoryPurchase()?->delete();
+
+            if ($purchase = $cashOut->inventoryPurchase()->first()) {
+                app(PurchaseStockSync::class)->remove($purchase);
+                $purchase->delete();
+            }
+
             $cashOut->delete();
         });
 
@@ -3104,15 +3114,33 @@ class AccountingAppController extends Controller
             $messages['supplier_name'] = 'Supplier wajib diisi untuk pembelian stok hutang.';
         }
 
+        // Bahan Kartu Stok: jumlahnya ikut masuk kartu stok (PurchaseStockSync),
+        // jadi wajib diisi dalam satuan bahan. Bucket/inventaris tetap nominal.
+        $item = filled($data['inventory_item_id'] ?? null)
+            ? InventoryItem::query()->with('parent')->find($data['inventory_item_id'])
+            : null;
+        $stockQty = null;
+
+        if ($item?->isStockIngredient()) {
+            $stockQty = round((float) ($data['inventory_stock_qty'] ?? 0), 4);
+
+            if ($stockQty <= 0) {
+                $messages['inventory_stock_qty'] = 'Jumlah masuk stok wajib diisi untuk bahan '.$item->name.' (dalam '.$item->unit.') supaya Kartu Stok ikut bertambah.';
+            }
+        }
+
         if ($messages !== []) {
             throw ValidationException::withMessages($messages);
         }
 
+        $total = (float) $data['inventory_unit_cost'];
+
         return [
             'inventory_item_id' => (int) $data['inventory_item_id'],
-            'qty' => 1.0,
-            'unit_cost' => (float) $data['inventory_unit_cost'],
-            'amount' => (float) $data['inventory_unit_cost'],
+            'qty' => $stockQty === null ? 1.0 : round($stockQty, 2),
+            'stock_qty' => $stockQty,
+            'unit_cost' => $stockQty === null ? $total : round($total / $stockQty, 2),
+            'amount' => $total,
             'payment_type' => $paymentType,
             'due_date' => $paymentType === 'payable' ? ($data['due_date'] ?? null) : null,
             'supplier_name' => $data['supplier_name'] ?? null,
@@ -3275,18 +3303,24 @@ class AccountingAppController extends Controller
 
     protected function syncInventoryPurchaseForCashOut(CashOut $cashOut, ?array $inventoryData, ?string $notes = null): void
     {
+        $stock = app(PurchaseStockSync::class);
+
         if ($inventoryData === null) {
-            $cashOut->inventoryPurchase()?->delete();
+            if ($purchase = $cashOut->inventoryPurchase()->first()) {
+                $stock->remove($purchase);
+                $purchase->delete();
+            }
 
             return;
         }
 
-        InventoryPurchase::updateOrCreate(
+        $purchase = InventoryPurchase::updateOrCreate(
             ['cash_out_id' => $cashOut->id],
             [
                 'inventory_item_id' => $inventoryData['inventory_item_id'],
                 'transaction_date' => $cashOut->expense_date,
                 'qty' => $inventoryData['qty'],
+                'stock_qty' => $inventoryData['stock_qty'],
                 'unit_cost' => $inventoryData['unit_cost'],
                 'total_value' => $inventoryData['amount'],
                 'payment_type' => 'cash',
@@ -3297,6 +3331,8 @@ class AccountingAppController extends Controller
                 'updated_by' => $this->currentUserId(),
             ]
         );
+
+        $stock->sync($purchase, $this->currentUserId());
     }
 
     protected function createInventoryPurchasePayableFromExpense(
@@ -3311,6 +3347,7 @@ class AccountingAppController extends Controller
             'inventory_item_id' => $inventoryData['inventory_item_id'],
             'transaction_date' => $data['expense_date'],
             'qty' => $inventoryData['qty'],
+            'stock_qty' => $inventoryData['stock_qty'],
             'unit_cost' => $inventoryData['unit_cost'],
             'total_value' => $inventoryData['amount'],
             'payment_type' => 'payable',
@@ -3341,6 +3378,8 @@ class AccountingAppController extends Controller
         $inventoryPurchase->update([
             'payable_id' => $payable->id,
         ]);
+
+        app(PurchaseStockSync::class)->sync($inventoryPurchase, $this->currentUserId());
 
         return $inventoryPurchase->fresh()->load(['item', 'payable']);
     }

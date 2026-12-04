@@ -247,6 +247,27 @@ class InventoryItem extends Model
         return null;
     }
 
+    /**
+     * Bahan yang stoknya dihitung per kuantitas di Kartu Stok: bahan detail
+     * di bawah bucket Bahan Baku atau Kemasan. Bucket dan inventaris tetap
+     * dicatat sebagai nilai rupiah.
+     */
+    public function isStockIngredient(): bool
+    {
+        if ($this->parent_id === null) {
+            return false;
+        }
+
+        return in_array($this->parent?->category, self::stockCategories(), true);
+    }
+
+    /** Bahan detail yang stoknya dihitung di Kartu Stok (lihat isStockIngredient). */
+    public function scopeStockIngredients(Builder $query): Builder
+    {
+        return $query->whereNotNull('parent_id')
+            ->whereHas('parent', fn (Builder $parent) => $parent->whereIn('category', self::stockCategories()));
+    }
+
     /** Bahan detail yang siap dipakai menghitung HPP. */
     public function scopeIngredients(Builder $query): Builder
     {

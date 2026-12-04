@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\ResolvesCentralExpenseLocation;
 use App\Models\CashAccount;
 use App\Models\CashOut;
 use App\Models\ExpenseCategory;
+use App\Models\InventoryItem;
 use App\Models\InventoryPurchase;
 use App\Models\Payable;
 use App\Models\Supplier;
@@ -27,6 +28,10 @@ class InventoryPurchaseFlowService
 {
     use ResolvesCentralExpenseLocation;
 
+    public function __construct(
+        protected PurchaseStockSync $stock,
+    ) {}
+
     /**
      * Simpan perubahan pembelian beserta jurnal kas/hutangnya.
      *
@@ -37,13 +42,15 @@ class InventoryPurchaseFlowService
         $this->assertNotOnBill($purchase);
         $data = $this->normalize($data);
         $this->assertFlowRequirements($data);
+        $quantity = $this->resolveQuantity($purchase, $data);
 
-        DB::transaction(function () use ($purchase, $data, $actorId) {
+        DB::transaction(function () use ($purchase, $data, $actorId, $quantity) {
             $purchase->update([
                 'inventory_item_id' => $data['inventory_item_id'],
                 'transaction_date' => $data['transaction_date'],
-                'qty' => 1.0,
-                'unit_cost' => (float) $data['total_cost'],
+                'qty' => $quantity['qty'],
+                'stock_qty' => $quantity['stock_qty'],
+                'unit_cost' => $quantity['unit_cost'],
                 'total_value' => (float) $data['total_cost'],
                 'payment_type' => $data['payment_type'],
                 'condition' => $data['condition'] ?? $purchase->condition ?? InventoryPurchase::CONDITION_GOOD,
@@ -60,9 +67,46 @@ class InventoryPurchaseFlowService
             ]);
 
             $this->syncFinancialFlow($purchase, $data, $actorId);
+            $this->stock->sync($purchase->refresh(), $actorId);
         });
 
         return $purchase->refresh();
+    }
+
+    /**
+     * Jumlah & harga satuan yang disimpan untuk pembelian yang disunting.
+     *
+     *  - kartu stoknya dipegang Form Kebutuhan: jumlah aslinya dipertahankan,
+     *    hanya harga satuannya mengikuti nilai baru;
+     *  - bahan Kartu Stok: jumlah masuk stok (stock_qty) wajib, dalam satuan bahan;
+     *  - selain itu (bucket/inventaris): nominal saja, qty 1.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{qty: float, stock_qty: ?float, unit_cost: float}
+     */
+    public function resolveQuantity(InventoryPurchase $purchase, array $data): array
+    {
+        $total = (float) $data['total_cost'];
+
+        if ($this->stock->managedElsewhere($purchase) && (float) $purchase->qty > 0) {
+            return ['qty' => (float) $purchase->qty, 'stock_qty' => $purchase->stock_qty === null ? null : (float) $purchase->stock_qty, 'unit_cost' => round($total / (float) $purchase->qty, 2)];
+        }
+
+        $item = InventoryItem::query()->with('parent')->find($data['inventory_item_id']);
+
+        if (! $item?->isStockIngredient()) {
+            return ['qty' => 1.0, 'stock_qty' => null, 'unit_cost' => $total];
+        }
+
+        $stockQty = round((float) ($data['stock_qty'] ?? 0), 4);
+
+        if ($stockQty <= 0) {
+            throw ValidationException::withMessages([
+                'stock_qty' => 'Jumlah masuk stok wajib diisi untuk bahan '.$item->name.' (dalam '.$item->unit.') supaya Kartu Stok ikut bertambah.',
+            ]);
+        }
+
+        return ['qty' => round($stockQty, 2), 'stock_qty' => $stockQty, 'unit_cost' => round($total / $stockQty, 2)];
     }
 
     /**
@@ -128,6 +172,7 @@ class InventoryPurchaseFlowService
                 ]);
             }
 
+            $this->stock->remove($purchase);
             $purchase->cashOut?->delete();
             $purchase->payable?->delete();
             $purchase->delete();

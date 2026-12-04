@@ -30,10 +30,10 @@
 
       <div>
         <label class="form-label">Item Inventory</label>
-        <select name="inventory_item_id" class="form-control">
+        <select name="inventory_item_id" id="expense-edit-inventory-item" class="form-control">
           <option value="">Bukan pembelian stok</option>
           @foreach($inventoryItems as $inventoryItem)
-            <option value="{{ $inventoryItem->id }}"
+            <option value="{{ $inventoryItem->id }}" data-unit="{{ $inventoryItem->unit }}" data-stock="{{ $inventoryItem->isStockIngredient() ? 1 : 0 }}"
               @selected(old('inventory_item_id', $cashOut->inventoryPurchase?->inventory_item_id) == $inventoryItem->id)>
               {{ $inventoryItem->name }} ({{ $inventoryItem->unit }}) - {{ $inventoryItem->categoryLabel() }}
             </option>
@@ -77,6 +77,8 @@
           @endforeach
         </select>
       </div>
+
+      @include('partials.stock-qty-field', ['name' => 'inventory_stock_qty', 'id' => 'expense-edit-stock-qty', 'select' => 'expense-edit-inventory-item', 'value' => old('inventory_stock_qty', $cashOut->inventoryPurchase?->stock_qty === null ? null : (float) $cashOut->inventoryPurchase->stock_qty)])
 
       <div>
         <label class="form-label">Total Cost</label>
