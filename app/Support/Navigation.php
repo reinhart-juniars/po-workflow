@@ -158,6 +158,7 @@ class Navigation
                 'Pembelian' => [
                     ['label' => 'Tagihan Pembelian', 'route' => 'filament.admin.resources.purchase-bills.index', 'can' => 'inventory.view'],
                     ['label' => 'Pembelian Bahan Baku', 'route' => 'filament.admin.resources.inventory-purchases.index', 'can' => 'inventory.view'],
+                    ['label' => 'Rekap Barang Masuk', 'route' => 'filament.admin.pages.rekap-barang-masuk', 'can' => 'inventory.view'],
                     ['label' => 'Master Supplier', 'route' => 'filament.admin.resources.suppliers.index', 'can' => 'inventory.view'],
                 ],
                 'Produksi' => [
