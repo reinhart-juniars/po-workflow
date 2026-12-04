@@ -76,10 +76,14 @@ class InventoryPurchaseFlowService
     /**
      * Jumlah & harga satuan yang disimpan untuk pembelian yang disunting.
      *
-     *  - kartu stoknya dipegang Form Kebutuhan: jumlah aslinya dipertahankan,
-     *    hanya harga satuannya mengikuti nilai baru;
-     *  - bahan Kartu Stok: jumlah masuk stok (stock_qty) wajib, dalam satuan bahan;
-     *  - selain itu (bucket/inventaris): nominal saja, qty 1.
+     * Accounting hanya mencatat rupiah; jumlah barang milik tim inventory.
+     *
+     *  - kartu stoknya dipegang Form Kebutuhan / Tagihan: jumlah aslinya
+     *    dipertahankan, hanya harga satuannya mengikuti nilai baru;
+     *  - bahan Kartu Stok dengan Jumlah Masuk Stok (diisi inventory di panel,
+     *    opsional): jumlah itu masuk kartu stok. Form yang tidak mengirim
+     *    stock_qty (form accounting) mempertahankan jumlah yang sudah ada;
+     *  - selain itu: nominal saja, qty 1, tidak masuk kartu stok.
      *
      * @param  array<string, mixed>  $data
      * @return array{qty: float, stock_qty: ?float, unit_cost: float}
@@ -93,17 +97,13 @@ class InventoryPurchaseFlowService
         }
 
         $item = InventoryItem::query()->with('parent')->find($data['inventory_item_id']);
+        $stockQty = array_key_exists('stock_qty', $data)
+            ? (filled($data['stock_qty']) ? round((float) $data['stock_qty'], 4) : null)
+            // Bahan berganti: jumlah lama tidak lagi bermakna.
+            : ((int) $purchase->inventory_item_id === (int) $data['inventory_item_id'] && $purchase->stock_qty !== null ? (float) $purchase->stock_qty : null);
 
-        if (! $item?->isStockIngredient()) {
+        if (! $item?->isStockIngredient() || $stockQty === null || $stockQty <= 0) {
             return ['qty' => 1.0, 'stock_qty' => null, 'unit_cost' => $total];
-        }
-
-        $stockQty = round((float) ($data['stock_qty'] ?? 0), 4);
-
-        if ($stockQty <= 0) {
-            throw ValidationException::withMessages([
-                'stock_qty' => 'Jumlah masuk stok wajib diisi untuk bahan '.$item->name.' (dalam '.$item->unit.') supaya Kartu Stok ikut bertambah.',
-            ]);
         }
 
         return ['qty' => round($stockQty, 2), 'stock_qty' => $stockQty, 'unit_cost' => round($total / $stockQty, 2)];

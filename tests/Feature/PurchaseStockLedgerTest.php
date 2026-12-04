@@ -8,11 +8,11 @@ use App\Models\ExpenseCategory;
 use App\Models\InventoryItem;
 use App\Models\InventoryMovement;
 use App\Models\InventoryPurchase;
-use App\Models\Payable;
 use App\Models\User;
 use App\Services\IngredientStockCountService;
 use App\Services\InventoryLedgerService;
 use App\Services\InventoryStockAlertService;
+use App\Services\PurchaseBillService;
 use Carbon\Carbon;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
@@ -23,9 +23,12 @@ use function Pest\Laravel\post;
 use function Pest\Laravel\put;
 
 /**
- * Revisi Des 2026 poin 1-2: pembelian bahan yang diinput accounting lewat
- * Pengeluaran masuk Kartu Stok, dan stok di Item Inventaris membaca Kartu
- * Stok -- jadi pembelian dan Opname Bahan langsung terlihat di inventory.
+ * Revisi Des 2026 poin 1-2.
+ *
+ * Pembagian peran: accounting hanya mencatat rupiah, tim inventory mencatat
+ * jumlah barang (Tagihan Pembelian / Form Kebutuhan, atau Jumlah Masuk Stok
+ * di panel). Stok di Item Inventaris membaca Kartu Stok, jadi pembelian
+ * inventory dan Opname Bahan langsung terlihat.
  */
 beforeEach(function () {
     Role::findOrCreate('owner', 'web');
@@ -56,89 +59,80 @@ function belanjaPengeluaran(array $overrides = []): \Illuminate\Testing\TestResp
         'expense_date' => '2026-12-02',
         'inventory_item_id' => test()->bawang->id,
         'inventory_unit_cost' => 200000,
-        'inventory_stock_qty' => 5000,
         'supplier_name' => 'Pasar Induk',
     ], $overrides));
 }
 
-function gerakanPembelian(InventoryPurchase $purchase)
+function isiJumlahDiPanel(InventoryPurchase $purchase, ?float $qty): void
 {
-    return InventoryMovement::query()->where('inventory_purchase_id', $purchase->id)->get();
+    Livewire::test(InventoryPurchaseResource\Pages\EditInventoryPurchase::class, ['record' => $purchase->getRouteKey()])
+        ->fillForm(['payment_type' => 'cash', 'expense_category_id' => test()->category->id, 'cash_account_id' => test()->cash->id, 'stock_qty' => $qty])
+        ->call('save')
+        ->assertHasNoFormErrors();
 }
 
-it('memasukkan pembelian bahan dari Pengeluaran ke kartu stok sebesar jumlahnya', function () {
+it('mencatat pembelian bahan dari Pengeluaran accounting sebagai rupiah saja, tanpa jumlah', function () {
     belanjaPengeluaran()->assertRedirect()->assertSessionHasNoErrors();
 
     $purchase = InventoryPurchase::query()->sole();
-    $moves = gerakanPembelian($purchase);
 
-    expect((float) $purchase->stock_qty)->toBe(5000.0)
-        ->and((float) $purchase->qty)->toBe(5000.0)
-        ->and((float) $purchase->total_value)->toBe(200000.0)
-        ->and($moves)->toHaveCount(1)
-        ->and($moves->first()->type)->toBe(InventoryMovement::TYPE_PURCHASE)
-        ->and((float) $moves->first()->qty)->toBe(5000.0)
-        ->and((float) $moves->first()->unit_price)->toBe(40.0)
-        // Saldo yang dibaca Opname Bahan ikut bertambah.
-        ->and(app(InventoryLedgerService::class)->balance($this->bawang->id, '2026-12-02'))->toBe(5000.0);
-});
-
-it('menolak pembelian bahan Kartu Stok tanpa jumlah, tetapi bucket tetap nominal saja', function () {
-    belanjaPengeluaran(['inventory_stock_qty' => null])->assertSessionHasErrors('inventory_stock_qty');
-
-    expect(InventoryPurchase::query()->count())->toBe(0)
-        ->and(CashOut::query()->count())->toBe(0);
-
-    // Kontrol positif: bucket lama tetap boleh tanpa jumlah dan tidak masuk kartu stok.
-    belanjaPengeluaran(['inventory_item_id' => $this->bucket->id, 'inventory_stock_qty' => null])->assertSessionHasNoErrors();
-
-    $purchase = InventoryPurchase::query()->sole();
-    expect((float) $purchase->qty)->toBe(1.0)
+    expect((float) $purchase->total_value)->toBe(200000.0)
+        ->and((float) $purchase->qty)->toBe(1.0)
         ->and($purchase->stock_qty)->toBeNull()
-        ->and(InventoryMovement::query()->count())->toBe(0);
+        ->and(InventoryMovement::query()->count())->toBe(0)
+        ->and(CashOut::query()->count())->toBe(1);
 });
 
-it('mengikuti perubahan dan penghapusan pengeluaran tanpa gerakan ganda', function () {
+it('memasukkan jumlah yang diisi tim inventory ke kartu stok, dan mempertahankannya saat accounting mengubah rupiah', function () {
     belanjaPengeluaran()->assertSessionHasNoErrors();
-    $cashOut = CashOut::query()->sole();
+    $purchase = InventoryPurchase::query()->sole();
 
-    put(route('accountingapp.expenses.update', $cashOut), [
+    isiJumlahDiPanel($purchase, 5000);
+
+    $ledger = app(InventoryLedgerService::class);
+    expect((float) $purchase->refresh()->stock_qty)->toBe(5000.0)
+        ->and($ledger->balance($this->bawang->id))->toBe(5000.0)
+        ->and((float) InventoryMovement::query()->sole()->unit_price)->toBe(40.0);
+
+    // Accounting mengoreksi nominal & tanggal: jumlah dari inventory tetap, harga ikut.
+    put(route('accountingapp.expenses.update', CashOut::query()->sole()), [
         'expense_category_id' => $this->category->id,
         'cash_account_id' => $this->cash->id,
         'expense_date' => '2026-12-03',
         'inventory_item_id' => $this->bawang->id,
-        'inventory_unit_cost' => 120000,
-        'inventory_stock_qty' => 3000,
+        'inventory_unit_cost' => 250000,
     ])->assertSessionHasNoErrors();
 
-    $purchase = InventoryPurchase::query()->sole();
-    $moves = gerakanPembelian($purchase);
+    $move = InventoryMovement::query()->sole();
+    expect((float) $purchase->refresh()->stock_qty)->toBe(5000.0)
+        ->and((float) $move->qty)->toBe(5000.0)
+        ->and((float) $move->unit_price)->toBe(50.0)
+        ->and($move->moved_at->toDateString())->toBe('2026-12-03');
 
-    expect($moves)->toHaveCount(1)
-        ->and((float) $moves->first()->qty)->toBe(3000.0)
-        ->and($moves->first()->moved_at->toDateString())->toBe('2026-12-03')
-        ->and(app(InventoryLedgerService::class)->balance($this->bawang->id))->toBe(3000.0);
-
-    delete(route('accountingapp.expenses.destroy', $cashOut))->assertRedirect();
+    // Accounting menghapus pengeluarannya: barangnya ikut keluar dari kartu stok.
+    delete(route('accountingapp.expenses.destroy', CashOut::query()->sole()))->assertRedirect();
 
     expect(InventoryPurchase::query()->count())->toBe(0)
         ->and(InventoryMovement::query()->count())->toBe(0);
 });
 
-it('memasukkan pembelian bahan kredit dari Pengeluaran ke kartu stok', function () {
-    belanjaPengeluaran(['payment_type' => 'payable', 'cash_account_id' => null, 'due_date' => '2026-12-20'])
-        ->assertSessionHasNoErrors();
-
+it('tidak mewajibkan jumlah di panel; dikosongkan berarti nominal saja', function () {
+    belanjaPengeluaran()->assertSessionHasNoErrors();
     $purchase = InventoryPurchase::query()->sole();
 
-    expect(Payable::query()->count())->toBe(1)
-        ->and(gerakanPembelian($purchase))->toHaveCount(1)
-        ->and(app(InventoryLedgerService::class)->balance($this->bawang->id))->toBe(5000.0);
+    isiJumlahDiPanel($purchase, 750);
+    expect(app(InventoryLedgerService::class)->balance($this->bawang->id))->toBe(750.0);
+
+    isiJumlahDiPanel($purchase, null);
+    expect($purchase->refresh()->stock_qty)->toBeNull()
+        ->and((float) $purchase->qty)->toBe(1.0)
+        ->and(InventoryMovement::query()->count())->toBe(0);
 });
 
 it('mengeluarkan barang Tidak Baik dari kartu stok dan memasukkannya lagi bila Baik', function () {
     belanjaPengeluaran()->assertSessionHasNoErrors();
     $purchase = InventoryPurchase::query()->sole();
+    isiJumlahDiPanel($purchase, 5000);
 
     Livewire::test(InventoryPurchaseResource\Pages\ListInventoryPurchases::class)
         ->callTableAction('cek_kondisi', $purchase, ['condition' => InventoryPurchase::CONDITION_DAMAGED, 'condition_notes' => 'busuk'])
@@ -153,31 +147,14 @@ it('mengeluarkan barang Tidak Baik dari kartu stok dan memasukkannya lagi bila B
     expect(app(InventoryLedgerService::class)->balance($this->bawang->id))->toBe(5000.0);
 });
 
-it('mewajibkan jumlah saat pembelian nominal lama disunting di panel', function () {
-    // Pembelian bahan sebelum revisi: qty 1 nominal, tanpa kartu stok.
-    $purchase = InventoryPurchase::query()->create([
-        'inventory_item_id' => $this->bawang->id, 'transaction_date' => '2026-11-10', 'qty' => 1,
-        'unit_cost' => 30000, 'total_value' => 30000, 'payment_type' => 'cash',
-    ]);
-
-    $page = Livewire::test(InventoryPurchaseResource\Pages\EditInventoryPurchase::class, ['record' => $purchase->getRouteKey()])
-        ->assertFormSet(['stock_qty' => null]);
-
-    $tunai = ['payment_type' => 'cash', 'expense_category_id' => $this->category->id, 'cash_account_id' => $this->cash->id];
-
-    $page->fillForm($tunai)->call('save')
-        ->assertHasFormErrors(['stock_qty' => 'required']);
-    expect(InventoryMovement::query()->count())->toBe(0);
-
-    $page->fillForm($tunai + ['stock_qty' => 750])->call('save')->assertHasNoFormErrors();
-
-    expect((float) $purchase->refresh()->stock_qty)->toBe(750.0)
-        ->and(app(InventoryLedgerService::class)->balance($this->bawang->id))->toBe(750.0);
-});
-
-it('membaca stok bahan di Item Inventaris dari kartu stok: pembelian dan opname langsung terlihat', function () {
+it('membaca stok bahan di Item Inventaris dari kartu stok: pembelian inventory dan opname langsung terlihat', function () {
     Carbon::setTestNow('2026-12-04 10:00');
-    belanjaPengeluaran()->assertSessionHasNoErrors();
+
+    // Tim inventory mencatat belanja lewat Tagihan Pembelian (jumlah + harga nota).
+    app(PurchaseBillService::class)->createStandalone([
+        'bill_date' => '2026-12-04', 'supplier_name' => 'Pasar Induk',
+        'lines' => [['inventory_item_id' => $this->bawang->id, 'qty' => 5000, 'unit_cost' => 40]],
+    ], $this->user->id);
 
     $alerts = app(InventoryStockAlertService::class);
     $stock = $alerts->currentStockValue($this->bawang->id);

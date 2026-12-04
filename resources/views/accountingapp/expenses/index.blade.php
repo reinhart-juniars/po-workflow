@@ -6,7 +6,7 @@
     // Kartu form tertutup bawaan (tabel langsung terlihat, seperti panel
     // Inventory); terbuka lewat tombolnya, ?tab=, atau saat validasi gagal.
     $activeTab = in_array($requestedTab, ['form', 'payable-settlement'], true) ? $requestedTab : '';
-    $formFields = ['expense_date', 'expense_category_id', 'payment_type', 'cash_account_id', 'payable_id', 'amount', 'description', 'adjustment_note', 'inventory_item_id', 'inventory_unit_cost', 'inventory_stock_qty', 'supplier_name', 'due_date'];
+    $formFields = ['expense_date', 'expense_category_id', 'payment_type', 'cash_account_id', 'payable_id', 'amount', 'description', 'adjustment_note', 'inventory_item_id', 'inventory_unit_cost', 'supplier_name', 'due_date'];
     $oldExpenseFlow = old('expense_flow', 'expense');
     $selectedSettlementPayableId = $oldExpenseFlow === 'payable_settlement'
         ? old('payable_id')
@@ -112,14 +112,12 @@
           <select name="inventory_item_id" id="expense-inventory-item" class="form-control">
             <option value="">Pilih Item Inventory</option>
             @foreach($inventoryItems as $inventoryItem)
-              <option value="{{ $inventoryItem->id }}" data-unit="{{ $inventoryItem->unit }}" data-stock="{{ $inventoryItem->isStockIngredient() ? 1 : 0 }}" @selected(old('inventory_item_id') == $inventoryItem->id)>
+              <option value="{{ $inventoryItem->id }}" @selected(old('inventory_item_id') == $inventoryItem->id)>
                 {{ $inventoryItem->name }} ({{ $inventoryItem->unit }}) - {{ $inventoryItem->categoryLabel() }}
               </option>
             @endforeach
           </select>
         </div>
-
-        @include('partials.stock-qty-field', ['name' => 'inventory_stock_qty', 'id' => 'expense-inventory-stock-qty', 'select' => 'expense-inventory-item', 'value' => old('inventory_stock_qty')])
 
         <div id="expense-inventory-unit-cost-wrapper">
           <label class="form-label">Total Cost</label>

@@ -99,11 +99,12 @@ menggantikan HPP residual opname dengan pemakaian bahan riil dari resep × produ
 ## Revisi Des 2026 (v3.2.13)
 
 - **Pembelian & opname langsung terlihat di stok bahan**: Item Inventaris punya kolom **Stok** (jumlah) dan
-  **Nilai Stok** bahan dibaca dari saldo Kartu Stok (pembelian, pemakaian SPK, Opname Bahan); bucket tetap
-  rumus opname rupiah + pembelian. Pembelian bahan Kartu Stok yang diinput accounting (Pengeluaran › Pembelian
-  Stok, edit Pembelian Bahan Baku) wajib membawa **Jumlah Masuk Stok** (`inventory_purchases.stock_qty`) dan
-  diposting ke Kartu Stok lewat `PurchaseStockSync` (satu gerakan per pembelian; ikut diubah/dihapus/ditandai
-  Tidak Baik). Pembelian nominal lama (qty 1) tidak di-backfill: jumlah sebenarnya tidak diketahui.
+  **Nilai Stok** bahan dibaca dari saldo Kartu Stok (pembelian inventory lewat Tagihan Pembelian / Form
+  Kebutuhan, pemakaian SPK, Opname Bahan); bucket tetap rumus opname rupiah + pembelian. Pembagian peran:
+  **accounting hanya rupiah** (Pengeluaran › Pembelian Stok tetap nominal, qty 1), **jumlah barang dari tim
+  inventory**. Untuk pembelian yang dicatat accounting, inventory boleh mengisi **Jumlah Masuk Stok**
+  (opsional, `inventory_purchases.stock_qty`) di Pembelian Bahan Baku; jumlah itu masuk Kartu Stok lewat
+  `PurchaseStockSync` dan dipertahankan saat accounting mengubah rupiahnya.
 - **Sub-menu sebagai stok** (Produksi › **Batch Sub-Menu**, `SubMenuStockService`): sub-menu yang dikelola
   sebagai stok punya item Kartu Stok di bawah bucket "Sub-Menu Jadi". Batch memotong bahan mentah dan menambah
   stok sub-menu dengan nilai sama (gerakan `batch`, bukan pemakaian). Form Kebutuhan memotong stok sub-menu

@@ -9,7 +9,6 @@ use App\Models\InventoryItem;
 use App\Models\InventoryPurchase;
 use App\Models\User;
 use App\Services\InventoryPurchaseFlowService;
-use App\Services\PurchaseStockSync;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -112,11 +111,8 @@ class InventoryPurchaseController extends Controller
                 $query->where('is_active', true)
                     ->orWhere($inventoryItemKey, $inventoryPurchase->inventory_item_id);
             })
-            ->with('parent')
             ->orderBy('name')
             ->get();
-        // Jumlah Form Kebutuhan/Tagihan tidak disunting dari sini.
-        $stockManagedElsewhere = app(PurchaseStockSync::class)->managedElsewhere($inventoryPurchase);
 
         $inventoryCategories = ExpenseCategory::query()
             ->where(function ($query) use ($inventoryPurchase, $expenseCategoryKey) {
@@ -146,7 +142,6 @@ class InventoryPurchaseController extends Controller
         return view('inventory.purchases.edit', compact(
             'inventoryPurchase',
             'items',
-            'stockManagedElsewhere',
             'inventoryCategories',
             'cashAccounts'
         ));
@@ -158,7 +153,6 @@ class InventoryPurchaseController extends Controller
             'inventory_item_id' => ['required', 'exists:inventory_items,id'],
             'transaction_date' => ['required', 'date'],
             'total_cost' => ['required', 'numeric', 'gt:0'],
-            'stock_qty' => ['nullable', 'numeric', 'gt:0'],
             'payment_type' => ['required', Rule::in(['cash', 'payable'])],
             'expense_category_id' => ['nullable', 'exists:expense_categories,id'],
             'cash_account_id' => ['nullable', 'exists:cash_accounts,id'],

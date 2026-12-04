@@ -81,16 +81,16 @@ class InventoryPurchaseResource extends Resource
                             ->required()
                             ->minValue(0.01),
 
-                        // Bahan Kartu Stok: jumlahnya ikut masuk kartu stok
-                        // (PurchaseStockSync), jadi wajib dan dalam satuan bahan.
+                        // Jumlah barang dicatat tim inventory (accounting cukup rupiah).
+                        // Opsional: kosong = nominal saja, tidak masuk Kartu Stok.
                         Forms\Components\TextInput::make('stock_qty')
                             ->label('Jumlah Masuk Stok')
                             ->numeric()
                             ->minValue(0.0001)
                             ->step('any')
-                            ->required()
+                            ->placeholder('kosong = nominal saja')
                             ->suffix(fn (Get $get) => InventoryItem::query()->whereKey($get('inventory_item_id'))->value('unit'))
-                            ->helperText('Dalam satuan bahan. Jumlah ini masuk Kartu Stok; harga per satuan = nilai pembelian ÷ jumlah.')
+                            ->helperText('Diisi tim inventory, dalam satuan bahan. Jumlah ini masuk Kartu Stok; harga per satuan = nilai pembelian ÷ jumlah. Jangan diisi bila barangnya sudah dicatat lewat Tagihan Pembelian.')
                             ->visible(fn (Get $get, ?InventoryPurchase $record) => static::needsStockQty($get('inventory_item_id'), $record)),
 
                         Forms\Components\Select::make('payment_type')
@@ -313,7 +313,7 @@ class InventoryPurchaseResource extends Resource
             ->defaultSort('transaction_date', 'desc');
     }
 
-    /** Field Jumlah Masuk Stok tampil untuk bahan Kartu Stok yang kartunya tidak dipegang dokumen lain. */
+    /** Field Jumlah Masuk Stok (opsional) tampil untuk bahan Kartu Stok yang kartunya tidak dipegang dokumen lain. */
     public static function needsStockQty(mixed $itemId, ?InventoryPurchase $record): bool
     {
         if (blank($itemId)) {
