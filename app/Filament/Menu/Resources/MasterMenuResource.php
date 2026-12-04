@@ -227,18 +227,21 @@ class MasterMenuResource extends Resource
                 // Audit harga (revisi Des 2026): cari menu yang harganya di luar
                 // kewajaran, mis. salah ketik 1.500 untuk 15.000.
                 Tables\Filters\Filter::make('rentang_harga')
+                    // Pilihan jenis harga satu baris penuh; Dari & Sampai di bawahnya
+                    // selebar kotak filter lain, label pendek supaya tidak turun baris.
                     ->form([
                         Forms\Components\Select::make('kolom')
                             ->label('Rentang harga')
                             ->options(static::priceColumns())
                             ->default('lapak_price')
                             ->selectablePlaceholder(false)
-                            ->native(false),
-                        Forms\Components\TextInput::make('dari')->label('Dari (Rp)')->numeric()->minValue(0),
-                        Forms\Components\TextInput::make('sampai')->label('Sampai (Rp)')->numeric()->minValue(0),
+                            ->native(false)
+                            ->columnSpanFull(),
+                        static::priceBound('dari', 'Dari', '0'),
+                        static::priceBound('sampai', 'Sampai', 'tanpa batas'),
                     ])
-                    ->columns(3)
-                    ->columnSpan(2)
+                    ->columns(2)
+                    ->columnSpanFull()
                     ->query(function (Builder $query, array $data) {
                         $column = array_key_exists($data['kolom'] ?? '', static::priceColumns()) ? $data['kolom'] : 'lapak_price';
 
@@ -273,6 +276,18 @@ class MasterMenuResource extends Resource
                 Tables\Actions\EditAction::make()->label('Edit')->iconButton()->tooltip('Edit'),
             ])
             ->defaultSort('name');
+    }
+
+    /** Kotak batas harga filter (Rp), sama untuk Master Menu dan daftar resep. */
+    public static function priceBound(string $name, string $label, string $placeholder): Forms\Components\TextInput
+    {
+        return Forms\Components\TextInput::make($name)
+            ->label($label)
+            ->prefix('Rp')
+            ->placeholder($placeholder)
+            ->numeric()
+            ->minValue(0)
+            ->step('any');
     }
 
     /** Kolom harga yang bisa disaring rentangnya. */

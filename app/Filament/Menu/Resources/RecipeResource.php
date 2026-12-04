@@ -452,11 +452,11 @@ class RecipeResource extends Resource
 
                 // Audit harga (revisi Des 2026): Harga Jual Target di luar kewajaran.
                 Tables\Filters\Filter::make('rentang_harga_jual')
+                    // Ditumpuk selebar kotak filter lain (dropdown filter resep satu kolom).
                     ->form([
-                        Forms\Components\TextInput::make('dari')->label('Harga jual target dari (Rp)')->numeric()->minValue(0),
-                        Forms\Components\TextInput::make('sampai')->label('Sampai (Rp)')->numeric()->minValue(0),
+                        MasterMenuResource::priceBound('dari', 'Harga jual target dari', '0'),
+                        MasterMenuResource::priceBound('sampai', 'Harga jual target sampai', 'tanpa batas'),
                     ])
-                    ->columns(2)
                     ->query(fn ($query, array $data) => $query
                         ->when(filled($data['dari'] ?? null), fn ($q) => $q->where('target_price', '>=', (float) $data['dari']))
                         ->when(filled($data['sampai'] ?? null), fn ($q) => $q->where('target_price', '<=', (float) $data['sampai'])))
