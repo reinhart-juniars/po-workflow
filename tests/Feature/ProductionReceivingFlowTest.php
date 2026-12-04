@@ -223,7 +223,7 @@ it('tidak membuka tagihan bila tidak ada yang dibeli', function () {
         ->and(InventoryPurchase::query()->count())->toBe(0);
 });
 
-it('menolak Periksa bila alasan tolak atau harga beli belum lengkap, lalu lolos setelah dilengkapi', function () {
+it('menolak Periksa bila harga beli belum lengkap, tanpa mewajibkan alasan tolak, lalu lolos setelah dilengkapi', function () {
     $d = formDisetujui();
     $tepung = $d['requisition']->lines->firstWhere('inventory_item_id', $d['tepung']->id);
     $service = $d['service'];
@@ -233,11 +233,11 @@ it('menolak Periksa bila alasan tolak atau harga beli belum lengkap, lalu lolos 
     expect(fn () => $service->recordReceipt($tepung, 1, null, null, -1))->toThrow(RuntimeException::class, 'negatif');
     expect(fn () => $service->recordReceipt($tepung, 1, null, 'dibuang'))->toThrow(RuntimeException::class, 'tidak dikenal');
 
+    // Revisi Des 2026: kolom Alasan Ditolak dihapus dari form -- Diterima < Beli
+    // tidak lagi menghalangi Periksa.
     $service->recordReceipt($tepung, 1.0);
     $blockers = $service->checkBlockers($d['requisition']->fresh());
-    expect(implode(' ', $blockers))->toContain('ditolak tanpa alasan')->not->toContain('pembayaran');
-    expect(fn () => $service->check($d['requisition']->fresh()))->toThrow(RuntimeException::class, 'Belum bisa diperiksa');
-    expect(InventoryMovement::query()->count())->toBe(0)->and(InventoryPurchase::query()->count())->toBe(0);
+    expect(implode(' ', $blockers))->not->toContain('ditolak tanpa alasan')->not->toContain('pembayaran');
 
     // Bahan yang belum punya harga master saat form disusun -> harga beli wajib.
     $tepung->update(['unit_price' => null]);
@@ -300,4 +300,51 @@ it('membiarkan pemegang izin Periksa (inventory) mengisi penerimaan lewat halama
     expect(auth()->user()->can('requisition.approve'))->toBeTrue()
         ->and(auth()->user()->can('requisition.check'))->toBeTrue()
         ->and(auth()->user()->can('production.complete'))->toBeFalse();
+});
+
+it('menampilkan Harga Beli tepat setelah Diterima dengan harga beli terakhir, tanpa kolom Ditolak/Alasan/Perlakuan', function () {
+    $d = formDisetujui();
+    $owner = User::factory()->create(['is_active' => true, 'force_password_change' => false]);
+    Role::findOrCreate('owner', 'web');
+    $owner->assignRole('owner');
+    $this->actingAs($owner);
+
+    // Belanja tepung sebelumnya lewat Tagihan Pembelian: Rp 13.000/kg dari Pasar Induk.
+    app(App\Services\PurchaseBillService::class)->createStandalone([
+        'bill_date' => '2026-09-10', 'supplier_name' => 'Pasar Induk',
+        'lines' => [['inventory_item_id' => $d['tepung']->id, 'qty' => 3, 'unit_cost' => 13000]],
+    ], $owner->id);
+
+    Livewire::test(RequisitionForm::class, ['record' => $d['order']->id])
+        ->assertSeeHtml('wire:model="data.lines.0.purchase_price"')
+        ->assertSee('Harga Beli')
+        ->assertSee('terakhir Rp 13.000 · 10/09/2026')
+        ->assertDontSee('Alasan Ditolak')
+        ->assertDontSee('Perlakuan')
+        ->assertDontSeeHtml('wire:model="data.lines.1.rejected_reason"');
+});
+
+it('menjadikan harga beli penerimaan sebagai harga beli terakhir bahan di Item Inventaris', function () {
+    $d = formDisetujui();
+    $tepung = $d['requisition']->lines->firstWhere('inventory_item_id', $d['tepung']->id);
+
+    // Diterima 1,5 dari 2 kg tanpa alasan apa pun: tetap bisa diperiksa.
+    $d['service']->recordReceipt($tepung, 1.5, null, null, 12500);
+    $d['service']->check($d['requisition']->fresh());
+
+    $last = app(App\Services\LastPurchasePriceService::class)->forItem($d['tepung']->id);
+    expect($last['price'])->toBe(12500.0)
+        ->and($last['date']->toDateString())->toBe('2026-09-15');
+
+    // Kontrol: bahan yang belum pernah dibeli per jumlah tidak punya harga beli terakhir.
+    expect(app(App\Services\LastPurchasePriceService::class)->forItem($d['minyak']->id))->toBeNull();
+
+    Role::findOrCreate('owner', 'web');
+    $owner = User::factory()->create(['is_active' => true, 'force_password_change' => false]);
+    $owner->assignRole('owner');
+    $this->actingAs($owner);
+
+    Livewire::test(App\Filament\Resources\InventoryItemResource\Pages\ListInventoryItems::class)
+        ->assertTableColumnStateSet('last_purchase_price', 12500.0, $d['tepung'])
+        ->assertSee('15/09/2026');
 });

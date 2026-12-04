@@ -15,7 +15,6 @@
     $roundUp = app(\App\Support\Settings\Settings::class)->bool('requisition.round_purchase_up') ? 'true' : 'false';
     // Meja gudang: nilai perkiraan per bahan supaya keputusan setujui/tolak punya dasar.
     $showEstimate = $stage === 'draft' || ($requisition?->isSubmitted() ?? false);
-    $defaultTreatment = app(\App\Support\Settings\Settings::class)->get('requisition.reject_default_treatment');
 
     // Lebar kolom (px) setelah kolom Bahan, urut sama dengan <th>. Kolom Bahan
     // memakai sisa lebar, jadi lebar minimum tabel = jumlah kolom ini + ruang
@@ -30,10 +29,7 @@
     } else {
         array_push($cols, 96, 80); // Stok, Beli
         if ($receivingVisible) {
-            array_push($cols, 84, 72); // Diterima, Ditolak
-            $stage === 'receiving'
-                ? array_push($cols, 130, 130, 104) // Alasan, Perlakuan, Harga Beli
-                : array_push($cols, 140, 104);     // Alasan, Harga Beli
+            array_push($cols, 96, 150); // Diterima, Harga Beli (+ harga beli terakhir)
         }
         if ($actualsVisible) {
             array_push($cols, 120, 120); // Pemakaian, Sisa Stok
@@ -46,8 +42,7 @@
 <div class="sh-grid-wrap sh-grid-wrap--freeze" x-data="{ roundUp: {{ $roundUp }},
     n(v) { const x = parseFloat(String(v ?? '').replace(',', '.')); return isNaN(x) ? null : x; },
     fmt(v) { return v === null ? '' : Number(v.toFixed(4)).toLocaleString('id-ID', { maximumFractionDigits: 4 }); },
-    suggest(i) { const l = $wire.data.lines[i]; const o = this.n(l.opening_stock_qty) ?? 0; let s = Math.max((this.n(l.required_qty) ?? 0) - o, 0); if (this.roundUp) s = Math.ceil(s); $wire.data.lines[i].purchase_qty = Number(s.toFixed(4)); },
-    rejected(i) { const l = $wire.data.lines[i]; const b = this.n(l.purchase_qty) ?? 0; const r = this.n(l.received_qty); return Math.max(b - (r === null ? b : r), 0); } }">
+    suggest(i) { const l = $wire.data.lines[i]; const o = this.n(l.opening_stock_qty) ?? 0; let s = Math.max((this.n(l.required_qty) ?? 0) - o, 0); if (this.roundUp) s = Math.ceil(s); $wire.data.lines[i].purchase_qty = Number(s.toFixed(4)); } }">
 <table class="sh-grid" style="min-width: {{ $minWidth }}px">
     <colgroup>
         <col>
@@ -69,12 +64,7 @@
             @endif
             @if ($receivingVisible)
                 <th class="num">Diterima</th>
-                <th class="num">Ditolak</th>
-                <th>Alasan Ditolak</th>
-                @if ($stage === 'receiving')
-                    <th>Perlakuan</th>
-                @endif
-                <th class="num">Harga Beli</th>
+                <th class="num" title="Harga beli per satuan dari nota; jadi riwayat harga beli terakhir bahan">Harga Beli</th>
             @endif
             @if ($actualsVisible)
                 <th class="num">Pemakaian</th>
@@ -123,39 +113,23 @@
                 @if ($receivingVisible)
                     @if ($stage === 'receiving' && ($line['from_stock'] ?? false))
                         <td class="num sh-grid-muted">0</td>
-                        <td class="num sh-grid-muted">0</td>
-                        <td class="sh-grid-muted">dari stok sub-menu</td>
-                        <td></td>
-                        <td></td>
+                        <td class="num sh-grid-muted" title="Diambil dari stok sub-menu, tidak dibeli">-</td>
                     @elseif ($stage === 'receiving')
                         <td class="num">
                             <input type="number" step="any" min="0" class="sh-grid-input" inputmode="decimal"
                                 wire:model="data.lines.{{ $i }}.received_qty" placeholder="= beli">
-                        </td>
-                        <td class="num" :class="rejected({{ $i }}) > 0 ? 'sh-grid-bad' : 'sh-grid-muted'" x-text="fmt(rejected({{ $i }}))"></td>
-                        <td>
-                            <input type="text" maxlength="255" class="sh-grid-input" wire:model="data.lines.{{ $i }}.rejected_reason"
-                                x-bind:placeholder="rejected({{ $i }}) > 0 ? 'wajib: mis. busuk' : ''" x-bind:disabled="rejected({{ $i }}) <= 0">
-                        </td>
-                        <td>
-                            <select class="sh-grid-input" wire:model="data.lines.{{ $i }}.rejected_treatment" x-bind:disabled="rejected({{ $i }}) <= 0">
-                                <option value="">bawaan: {{ $defaultTreatment === \App\Models\RequisitionLine::REJECT_PAID ? 'dibayar' : 'retur' }}</option>
-                                @foreach (\App\Models\RequisitionLine::rejectTreatmentOptions() as $k => $label)
-                                    <option value="{{ $k }}">{{ $label }}</option>
-                                @endforeach
-                            </select>
                         </td>
                         <td class="num">
                             <input type="number" step="any" min="0" class="sh-grid-input" inputmode="decimal"
                                 wire:model="data.lines.{{ $i }}.purchase_price"
                                 placeholder="{{ $line['unit_price'] === null ? 'wajib' : number_format((float) $line['unit_price'], 0, ',', '.') }}"
                                 title="Harga beli per {{ $line['unit'] }} dari nota; kosong = harga master">
+                            @if (($line['last_price'] ?? null) !== null)
+                                <div class="sh-grid-unit" title="{{ $line['last_price_note'] ?? '' }}">terakhir {{ $rupiah($line['last_price']) }} · {{ $line['last_price_date'] ?? '' }}</div>
+                            @endif
                         </td>
                     @else
-                        @php $ditolak = max((float) $line['purchase_qty'] - (float) ($line['received_qty'] ?? $line['purchase_qty']), 0); @endphp
                         <td class="num">{{ $qty($line['received_qty'] ?? $line['purchase_qty']) }}</td>
-                        <td class="num {{ $ditolak > 0 ? 'sh-grid-bad' : 'sh-grid-muted' }}">{{ $qty($ditolak) }}</td>
-                        <td class="sh-grid-muted">{{ $line['rejected_reason'] }}@if ($ditolak > 0 && $line['rejected_treatment']) · {{ \App\Models\RequisitionLine::rejectTreatmentOptions()[$line['rejected_treatment']] ?? $line['rejected_treatment'] }}@endif</td>
                         <td class="num">{{ $rupiah($line['purchase_price'] ?? $line['unit_price']) }}</td>
                     @endif
                 @endif

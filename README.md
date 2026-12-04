@@ -114,6 +114,11 @@ menggantikan HPP residual opname dengan pemakaian bahan riil dari resep × produ
   Pembelian, Form Kebutuhan, dan Pengeluaran; filter, pengelompokan, Export Excel.
 - **Monitoring Piutang**: centang beberapa PO lalu **Lunasi Terpilih** dengan satu akun kas & tanggal (semua
   atau tidak sama sekali; tiap PO tetap tercatat di audit log).
+- **Harga beli terakhir (v3.2.14)**: penerimaan barang di Form Kebutuhan kini hanya Diterima + **Harga Beli**
+  (kolom Ditolak/Alasan/Perlakuan dihapus; Diterima < Beli tidak lagi wajib beralasan, perlakuannya ikut
+  `requisition.reject_default_treatment`), dengan keterangan harga beli terakhir di bawah inputnya. Harga beli
+  terakhir per bahan (`LastPurchasePriceService`: Form Kebutuhan, Tagihan Pembelian, Jumlah Masuk Stok) tampil
+  di kolom **Harga Beli Terakhir** Item Inventaris; riwayat per pembelian ada di Rekap Barang Masuk.
 - **Audit harga menu**: Master Menu punya filter rentang harga (Harga Lapak / Non Lapak / HPP) dan "Harga lapak
   di bawah HPP"; daftar resep punya rentang Harga Jual Target.
 
