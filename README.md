@@ -96,6 +96,26 @@ menggantikan HPP residual opname dengan pemakaian bahan riil dari resep × produ
   tanpa konversi otomatis (atur per bahan di Konversi Satuan). Satuan yang sudah dipakai dikunci namanya
   dan tidak bisa dihapus, cukup dinonaktifkan.
 
+## Revisi Des 2026 (v3.2.13)
+
+- **Pembelian & opname langsung terlihat di stok bahan**: Item Inventaris punya kolom **Stok** (jumlah) dan
+  **Nilai Stok** bahan dibaca dari saldo Kartu Stok (pembelian, pemakaian SPK, Opname Bahan); bucket tetap
+  rumus opname rupiah + pembelian. Pembelian bahan Kartu Stok yang diinput accounting (Pengeluaran › Pembelian
+  Stok, edit Pembelian Bahan Baku) wajib membawa **Jumlah Masuk Stok** (`inventory_purchases.stock_qty`) dan
+  diposting ke Kartu Stok lewat `PurchaseStockSync` (satu gerakan per pembelian; ikut diubah/dihapus/ditandai
+  Tidak Baik). Pembelian nominal lama (qty 1) tidak di-backfill: jumlah sebenarnya tidak diketahui.
+- **Sub-menu sebagai stok** (Produksi › **Batch Sub-Menu**, `SubMenuStockService`): sub-menu yang dikelola
+  sebagai stok punya item Kartu Stok di bawah bucket "Sub-Menu Jadi". Batch memotong bahan mentah dan menambah
+  stok sub-menu dengan nilai sama (gerakan `batch`, bukan pemakaian). Form Kebutuhan memotong stok sub-menu
+  dulu (`SubMenuStockPlan`, dikurangi jatah form SPK lain yang belum ditutup) dan hanya mengurai kekurangannya;
+  baris sub-menu tidak bisa dibeli. Breakdown/Tarik Resep/SPK PRA tetap mengurai penuh.
+- **Rekap Barang Masuk** (Inventory › Pembelian): barang masuk per tanggal (bawaan hari ini) dari Tagihan
+  Pembelian, Form Kebutuhan, dan Pengeluaran; filter, pengelompokan, Export Excel.
+- **Monitoring Piutang**: centang beberapa PO lalu **Lunasi Terpilih** dengan satu akun kas & tanggal (semua
+  atau tidak sama sekali; tiap PO tetap tercatat di audit log).
+- **Audit harga menu**: Master Menu punya filter rentang harga (Harga Lapak / Non Lapak / HPP) dan "Harga lapak
+  di bawah HPP"; daftar resep punya rentang Harga Jual Target.
+
 ## Barang Sisa, Barang Hilang & Susut Bahan (revisi Owner, v3.1)
 
 - **Barang Sisa** (aplikasi Sales › Barang Sisa): retur Sales Actual yang disubmit tidak lagi otomatis
