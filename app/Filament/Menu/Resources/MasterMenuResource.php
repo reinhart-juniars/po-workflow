@@ -223,11 +223,66 @@ class MasterMenuResource extends Resource
                 Tables\Filters\Filter::make('harga_kosong')
                     ->label('Harga Non Lapak belum diisi')
                     ->query(fn (Builder $query) => $query->where(fn (Builder $q) => $q->whereNull('base_price')->orWhere('base_price', '<=', 0))),
+
+                // Audit harga (revisi Des 2026): cari menu yang harganya di luar
+                // kewajaran, mis. salah ketik 1.500 untuk 15.000.
+                Tables\Filters\Filter::make('rentang_harga')
+                    ->form([
+                        Forms\Components\Select::make('kolom')
+                            ->label('Rentang harga')
+                            ->options(static::priceColumns())
+                            ->default('lapak_price')
+                            ->selectablePlaceholder(false)
+                            ->native(false),
+                        Forms\Components\TextInput::make('dari')->label('Dari (Rp)')->numeric()->minValue(0),
+                        Forms\Components\TextInput::make('sampai')->label('Sampai (Rp)')->numeric()->minValue(0),
+                    ])
+                    ->columns(3)
+                    ->columnSpan(2)
+                    ->query(function (Builder $query, array $data) {
+                        $column = array_key_exists($data['kolom'] ?? '', static::priceColumns()) ? $data['kolom'] : 'lapak_price';
+
+                        return $query
+                            ->when(filled($data['dari'] ?? null), fn (Builder $q) => $q->where($column, '>=', (float) $data['dari']))
+                            ->when(filled($data['sampai'] ?? null), fn (Builder $q) => $q->where($column, '<=', (float) $data['sampai']));
+                    })
+                    ->indicateUsing(function (array $data): ?string {
+                        $from = filled($data['dari'] ?? null) ? 'Rp '.number_format((float) $data['dari'], 0, ',', '.') : null;
+                        $to = filled($data['sampai'] ?? null) ? 'Rp '.number_format((float) $data['sampai'], 0, ',', '.') : null;
+
+                        if (! $from && ! $to) {
+                            return null;
+                        }
+
+                        $label = static::priceColumns()[$data['kolom'] ?? 'lapak_price'] ?? 'Harga Lapak';
+
+                        return $label.': '.match (true) {
+                            $from && $to => $from.' – '.$to,
+                            (bool) $from => '≥ '.$from,
+                            default => '≤ '.$to,
+                        };
+                    }),
+
+                Tables\Filters\Filter::make('di_bawah_hpp')
+                    ->label('Harga lapak di bawah HPP')
+                    ->toggle()
+                    ->query(fn (Builder $query) => $query->where('raw_material_cost', '>', 0)->whereColumn('lapak_price', '<', 'raw_material_cost')),
             ])
+            ->filtersFormColumns(2)
             ->actions([
                 Tables\Actions\EditAction::make()->label('Edit')->iconButton()->tooltip('Edit'),
             ])
             ->defaultSort('name');
+    }
+
+    /** Kolom harga yang bisa disaring rentangnya. */
+    public static function priceColumns(): array
+    {
+        return [
+            'lapak_price' => 'Harga Lapak',
+            'base_price' => 'Harga Non Lapak',
+            'raw_material_cost' => 'HPP',
+        ];
     }
 
     public static function getPages(): array
