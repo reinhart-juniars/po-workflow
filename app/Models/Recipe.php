@@ -19,6 +19,7 @@ class Recipe extends Model
         'name',
         'name_norm',
         'jenis',
+        'stock_item_id',
         'kategori',
         'yield_qty',
         'yield_unit',
@@ -112,6 +113,12 @@ class Recipe extends Model
     public function usesSnapshot(): bool
     {
         return $this->snapshot_hpp !== null && $this->items()->count() === 0;
+    }
+
+    /** Item Kartu Stok sub-menu yang dikelola sebagai stok (Batch Sub-Menu). */
+    public function stockItem(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(InventoryItem::class, 'stock_item_id');
     }
 
     public function items(): HasMany

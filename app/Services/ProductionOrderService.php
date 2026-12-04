@@ -177,7 +177,7 @@ class ProductionOrderService
      *
      * @return array{rows: Collection<int, array<string, mixed>>, total_cost: float, issues: array<int, string>}
      */
-    public function requirements(ProductionOrder $order): array
+    public function requirements(ProductionOrder $order, ?SubMenuStockPlan $stock = null): array
     {
         $accumulator = [];
         $issues = [];
@@ -218,7 +218,7 @@ class ProductionOrderService
                 continue;
             }
 
-            $result = $this->costService->requirements($recipe, $quantity);
+            $result = $this->costService->requirements($recipe, $quantity, $stock);
 
             foreach ($result['issues'] as $issue) {
                 $issues[] = $line->displayName().': '.$issue;
@@ -236,6 +236,7 @@ class ProductionOrderService
                         'unit_price' => $row['unit_price'],
                         'total_cost' => 0.0,
                         'menus' => [],
+                        'from_stock' => (bool) ($row['from_stock'] ?? false),
                     ];
                 }
 

@@ -66,6 +66,7 @@ class InventoryMovementResource extends Resource
                         InventoryMovement::TYPE_USAGE => 'danger',
                         InventoryMovement::TYPE_ADJUSTMENT => (float) $record->qty < 0 ? 'warning' : 'info',
                         InventoryMovement::TYPE_OPENING => 'gray',
+                        InventoryMovement::TYPE_BATCH => 'primary',
                         default => 'success',
                     }),
 

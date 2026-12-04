@@ -22,6 +22,9 @@ class InventoryMovement extends Model
 
     public const TYPE_ADJUSTMENT = 'adjustment';
 
+    /** Batch Sub-Menu: bahan mentah keluar (-) / stok sub-menu masuk (+), nilainya sama. */
+    public const TYPE_BATCH = 'batch';
+
     protected $fillable = [
         'inventory_item_id',
         'moved_at',
@@ -33,6 +36,7 @@ class InventoryMovement extends Model
         'production_order_id',
         'requisition_line_id',
         'inventory_purchase_id',
+        'sub_menu_batch_id',
         'notes',
         'created_by',
     ];
@@ -52,6 +56,7 @@ class InventoryMovement extends Model
             self::TYPE_PURCHASE => 'Pembelian',
             self::TYPE_USAGE => 'Pemakaian Produksi',
             self::TYPE_ADJUSTMENT => 'Penyesuaian (Hilang/Temuan)',
+            self::TYPE_BATCH => 'Batch Sub-Menu',
         ];
     }
 
@@ -64,6 +69,10 @@ class InventoryMovement extends Model
     {
         if ($this->type === self::TYPE_ADJUSTMENT) {
             return (float) $this->qty < 0 ? 'Barang Hilang' : 'Barang Temuan';
+        }
+
+        if ($this->type === self::TYPE_BATCH) {
+            return (float) $this->qty < 0 ? 'Dipakai Batch' : 'Hasil Batch';
         }
 
         return self::typeLabels()[$this->type] ?? (string) $this->type;

@@ -168,6 +168,7 @@ class Navigation
                     ['label' => 'Rekap Lembar Kerja', 'route' => 'filament.admin.pages.rekap-lembar-kerja', 'can' => 'production.view'],
                     ['label' => 'Tarik Resep', 'route' => 'filament.admin.pages.tarik-resep', 'can' => 'recipe.view'],
                     ['label' => 'Form Kebutuhan', 'route' => 'filament.admin.resources.requisitions.index', 'can' => 'production.view'],
+                    ['label' => 'Batch Sub-Menu', 'route' => 'filament.admin.pages.batch-sub-menu', 'can' => ['production.manage', 'inventory.manage']],
                     ['label' => 'Kartu Stok', 'route' => 'filament.admin.resources.inventory-movements.index', 'can' => 'ledger.view'],
                     ['label' => 'Pelaksana & Pemeriksa', 'route' => 'filament.admin.resources.production-workers.index', 'can' => 'production.view'],
                 ],
@@ -316,7 +317,8 @@ class Navigation
             return false;
         }
 
-        if (isset($item['can']) && ! $user->can($item['can'])) {
+        // 'can' boleh satu izin atau daftar izin (cukup salah satu).
+        if (isset($item['can']) && ! $user->canAny((array) $item['can'])) {
             return false;
         }
 

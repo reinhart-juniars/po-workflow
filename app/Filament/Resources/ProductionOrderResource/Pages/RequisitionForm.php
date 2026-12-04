@@ -86,12 +86,15 @@ class RequisitionForm extends Page implements HasForms
     protected function fillFromRequisition(): void
     {
         $requisition = $this->getRequisition();
+        // Baris yang memotong stok sub-menu jadi (Batch Sub-Menu): tidak dibeli.
+        $subMenuStock = \App\Models\Recipe::query()->whereNotNull('stock_item_id')->pluck('stock_item_id')->flip();
 
         $this->form->fill([
             'supplier_id' => $requisition?->supplier_id,
             'lines' => $requisition
                 ? $requisition->lines->map(fn (RequisitionLine $line) => [
                     'id' => $line->id,
+                    'from_stock' => $subMenuStock->has($line->inventory_item_id),
                     'name' => $line->name,
                     'unit' => $line->unit,
                     'required_qty' => (float) $line->required_qty,
@@ -248,6 +251,13 @@ class RequisitionForm extends Page implements HasForms
                 $line = $requisition->lines->firstWhere('id', (int) ($row['id'] ?? 0));
 
                 if (! $line) {
+                    continue;
+                }
+
+                // Sub-menu stok: Stok Awal & Beli diisi sistem, tidak ada barang diterima.
+                if (($requisition->isDraft() || $requisition->isApproved()) && $line->isSubMenuStock()) {
+                    $line->update(['notes' => $row['notes'] ?? null]);
+
                     continue;
                 }
 
