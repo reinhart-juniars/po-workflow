@@ -119,6 +119,10 @@ menggantikan HPP residual opname dengan pemakaian bahan riil dari resep × produ
   `requisition.reject_default_treatment`), dengan keterangan harga beli terakhir di bawah inputnya. Harga beli
   terakhir per bahan (`LastPurchasePriceService`: Form Kebutuhan, Tagihan Pembelian, Jumlah Masuk Stok) tampil
   di kolom **Harga Beli Terakhir** Item Inventaris; riwayat per pembelian ada di Rekap Barang Masuk.
+- **Filter Status Hitungan (v3.2.15)**: daftar Menu Utama & Sub Menu bisa disaring Lengkap / Belum Lengkap /
+  Angka Excel / Resep Berputar (`RecipeResource::recipeIdsWithStatus`), dan badge statusnya menampilkan alasan
+  (maks. 5 masalah) saat disorot -- penyebab tersering: sub-menu ditakar dengan satuan yang tidak sepadan
+  dengan satuan hasilnya (baris itu dihitung nol).
 - **Audit harga menu**: Master Menu punya filter rentang harga (Harga Lapak / Non Lapak / HPP) dan "Harga lapak
   di bawah HPP"; daftar resep punya rentang Harga Jual Target.
 
