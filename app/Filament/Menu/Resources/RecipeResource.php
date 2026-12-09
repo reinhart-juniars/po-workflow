@@ -406,7 +406,11 @@ class RecipeResource extends Resource
                         'Lengkap' => 'success',
                         'Angka Excel' => 'warning',
                         default => 'danger',
-                    }),
+                    })
+                    // Alasan "belum lengkap" sering datang dari dalam sub-menu
+                    // (bahan belum tertaut, harga kosong, satuan tak terkonversi),
+                    // jadi tim menu perlu melihat masalahnya, bukan hanya statusnya.
+                    ->tooltip(fn (Recipe $record) => static::costIssueSummary($record)),
 
                 TextColumn::make('products.name')
                     ->label('Produk')
@@ -427,6 +431,14 @@ class RecipeResource extends Resource
                 Tables\Filters\SelectFilter::make('jenis')
                     ->label('Jenis')
                     ->options(Recipe::jenisOptions()),
+
+                Tables\Filters\SelectFilter::make('status_hitung')
+                    ->label('Status Hitungan')
+                    ->options(array_combine(static::COST_STATUSES, static::COST_STATUSES))
+                    // Status dihitung di PHP (HPP tidak tersimpan sebagai kolom).
+                    ->query(fn ($query, array $data) => filled($data['value'] ?? null)
+                        ? $query->whereIn('recipes.id', static::recipeIdsWithStatus($data['value']))
+                        : $query),
 
                 Tables\Filters\SelectFilter::make('kategori')
                     ->label('Kategori')
@@ -584,6 +596,38 @@ class RecipeResource extends Resource
             ->orderBy('kategori')
             ->pluck('kategori', 'kategori')
             ->all();
+    }
+
+    public const COST_STATUSES = ['Lengkap', 'Belum Lengkap', 'Angka Excel', 'Resep Berputar'];
+
+    /**
+     * Resep (aktif maupun nonaktif) dengan status hitungan tertentu.
+     *
+     * @return list<int>
+     */
+    public static function recipeIdsWithStatus(string $status): array
+    {
+        return Recipe::query()
+            ->get()
+            ->filter(fn (Recipe $recipe) => static::costStatus($recipe) === $status)
+            ->pluck('id')
+            ->values()
+            ->all();
+    }
+
+    /** Masalah hitungan sebuah resep untuk tooltip (paling banyak 5). */
+    public static function costIssueSummary(Recipe $recipe): ?string
+    {
+        $issues = static::costOf($recipe)['issues'];
+
+        if ($issues === []) {
+            return null;
+        }
+
+        $shown = array_slice($issues, 0, 5);
+
+        return implode(PHP_EOL, array_map(fn (string $issue) => '• '.$issue, $shown))
+            .(count($issues) > 5 ? PHP_EOL.'…dan '.(count($issues) - 5).' masalah lain (lihat Analisa HPP).' : '');
     }
 
     /** Ringkas keadaan perhitungan sebuah resep menjadi satu kata. */

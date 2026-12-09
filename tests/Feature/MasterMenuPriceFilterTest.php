@@ -79,3 +79,39 @@ it('menyaring resep menurut rentang harga jual target', function () {
         ->assertCanSeeTableRecords([$salah])
         ->assertCanNotSeeTableRecords([$wajar]);
 });
+
+it('menyaring resep yang status hitungannya belum lengkap dan menunjukkan alasannya', function () {
+    $bucket = App\Models\InventoryItem::query()->create(['name' => 'Bahan Baku', 'unit' => 'All', 'category' => App\Models\InventoryItem::CATEGORY_RAW_MATERIAL, 'is_active' => true]);
+    $beras = App\Models\InventoryItem::query()->create(['parent_id' => $bucket->id, 'name' => 'Beras', 'unit' => 'gram', 'unit_price' => 15, 'category' => App\Models\InventoryItem::CATEGORY_RAW_MATERIAL, 'is_active' => true]);
+    $resep = fn (string $name, string $jenis = App\Models\Recipe::JENIS_UTAMA) => App\Models\Recipe::query()->create([
+        'name' => $name, 'jenis' => $jenis, 'yield_qty' => 1, 'yield_unit' => 'porsi', 'ohc_pct' => 0.4, 'profit_pct' => 0.25, 'is_active' => true,
+    ]);
+    $baris = fn ($recipe, array $attrs) => App\Models\RecipeItem::query()->create($attrs + ['recipe_id' => $recipe->id, 'raw_name' => 'x', 'qty' => 100, 'unit' => 'gram']);
+
+    $lengkap = $resep('Nasi Putih Box');
+    $baris($lengkap, ['inventory_item_id' => $beras->id]);
+
+    $yatim = $resep('Nasi Uduk Box');
+    $baris($yatim, ['raw_name' => 'santan']);
+
+    // Kasus yang tidak kelihatan: sub-menu ditakar "gram" padahal hasilnya "porsi".
+    $sub = $resep('Nasi Putih', App\Models\Recipe::JENIS_SUB);
+    $baris($sub, ['inventory_item_id' => $beras->id]);
+    $satuan = $resep('Nasi Ayam Box');
+    $baris($satuan, ['ref_recipe_id' => $sub->id, 'raw_name' => 'nasi putih']);
+
+    $daftar = fn () => Livewire::actingAs($this->timMenu)->test(App\Filament\Menu\Resources\RecipeResource\Pages\ListRecipes::class);
+
+    $daftar()->filterTable('status_hitung', 'Belum Lengkap')
+        ->assertCanSeeTableRecords([$yatim, $satuan])
+        ->assertCanNotSeeTableRecords([$lengkap, $sub]);
+
+    // Kontrol: filter Lengkap memunculkan yang memang lengkap.
+    $daftar()->filterTable('status_hitung', 'Lengkap')
+        ->assertCanSeeTableRecords([$lengkap])
+        ->assertCanNotSeeTableRecords([$yatim, $satuan]);
+
+    expect(App\Filament\Menu\Resources\RecipeResource::costIssueSummary($satuan))->toContain('tidak sepadan dengan satuan hasil sub-resep')
+        ->and(App\Filament\Menu\Resources\RecipeResource::costIssueSummary($yatim))->toContain('belum ditautkan')
+        ->and(App\Filament\Menu\Resources\RecipeResource::costIssueSummary($lengkap))->toBeNull();
+});
