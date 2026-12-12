@@ -192,7 +192,7 @@ class RecipeResource extends Resource
                                     ->label('Nama pada Resep')
                                     ->required()
                                     ->maxLength(255)
-                                    ->columnSpan(2)
+                                    ->columnSpan(['default' => 1, 'md' => 2])
                                     ->helperText('Teks asli dari resep; disimpan apa adanya agar baris salah tautan bisa ditelusuri.'),
 
                                 // Tampil 2 desimal; nilai asli (sampai 4 desimal, warisan
@@ -230,7 +230,7 @@ class RecipeResource extends Resource
                                     ->searchable()
                                     ->native(false)
                                     ->live()
-                                    ->columnSpan(2)
+                                    ->columnSpan(['default' => 1, 'md' => 2])
                                     ->afterStateUpdated(function ($state, Set $set, Get $get) {
                                         if ($state && blank($get('raw_name'))) {
                                             $set('raw_name', (string) InventoryItem::query()->whereKey($state)->value('name'));
@@ -250,7 +250,7 @@ class RecipeResource extends Resource
                                     ->searchable()
                                     ->native(false)
                                     ->live()
-                                    ->columnSpan(2)
+                                    ->columnSpan(['default' => 1, 'md' => 2])
                                     ->rules([
                                         fn (Get $get): Closure => static::singleLinkRule($get),
                                     ])
@@ -264,7 +264,7 @@ class RecipeResource extends Resource
                                     ->prefix('Rp')
                                     ->visible(fn (Get $get) => blank($get('inventory_item_id')) && blank($get('ref_recipe_id')))
                                     ->helperText('Hanya untuk baris yang belum ditautkan ke bahan atau sub-menu.')
-                                    ->columnSpan(2),
+                                    ->columnSpan(['default' => 1, 'md' => 2]),
 
                                 Forms\Components\TextInput::make('section')
                                     ->label('Kelompok')
@@ -273,14 +273,14 @@ class RecipeResource extends Resource
                                     ->datalist(fn (Get $get) => static::sectionSuggestions($get('../../items')))
                                     ->live(onBlur: true)
                                     ->helperText('Komponen tempat bahan ini dikelompokkan, mis. Ayam Balado atau Sambal.')
-                                    ->columnSpan(2),
+                                    ->columnSpan(['default' => 1, 'md' => 2]),
 
                                 Forms\Components\TextInput::make('notes')
                                     ->label('Catatan')
                                     ->maxLength(255)
-                                    ->columnSpan(2),
+                                    ->columnSpan(['default' => 1, 'md' => 2]),
                             ])
-                            ->columns(4),
+                            ->columns(['default' => 1, 'md' => 4]),
                     ]),
 
                 Forms\Components\Section::make('Template Kerja')
