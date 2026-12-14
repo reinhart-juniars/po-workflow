@@ -128,6 +128,9 @@ menggantikan HPP residual opname dengan pemakaian bahan riil dari resep × produ
   `TutupBukuNovember2026Seeder` mencatat opname nilai 30 Nov (Bahan Baku 95.437.403 + Packaging 35.359.467)
   supaya Bahan Baku Lama Desember = Sisa Stok final 130.796.870. Neraca: bahan per item di kategori yang sudah
   punya opname nilai tidak lagi ditambahkan "saldo awal + pembelian" (dulu Persediaan Nov membengkak ±108 jt).
+  Hitung fisik opname bahan 11 Des (tim inventory, `database/data/opname_bahan_2026_12_11.php`) diposting ke
+  Kartu Stok oleh `OpnameBahan20261211Seeder`. Keduanya dijalankan migrasi `2026_12_14_100001` saat deploy
+  (dilewati di database tanpa bahan klien; idempoten).
 - **Audit harga menu**: Master Menu punya filter rentang harga (Harga Lapak / Non Lapak / HPP) dan "Harga lapak
   di bawah HPP"; daftar resep punya rentang Harga Jual Target.
 
