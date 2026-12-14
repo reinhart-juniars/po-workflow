@@ -30,8 +30,8 @@ use Maatwebsite\Excel\Facades\Excel;
  *
  * Selisih terhadap saldo kartu stok diposting sebagai Barang Hilang / Barang
  * Temuan (IngredientStockCountService) sehingga muncul di Susut Bahan dan di
- * rincian HPP Laba Rugi. Berbeda dengan Stock Opname (nilai rupiah per
- * kategori) yang tetap dipakai untuk Neraca.
+ * rincian HPP Laba Rugi. Nilai rupiahnya dikunci tiap akhir bulan di Nilai Stok Akhir Bulan
+ * (StockValuation): saldo kartu stok x harga master, untuk Laba Rugi & Neraca.
  */
 class IngredientStockCount extends Page implements HasForms
 {

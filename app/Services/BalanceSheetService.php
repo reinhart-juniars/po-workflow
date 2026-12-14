@@ -330,20 +330,23 @@ class BalanceSheetService
      * riwayat opname ke PHP yang terus membesar tiap bulan.
      *
      * @param  string  $before  batas eksklusif: hari SESUDAH tanggal laporan
-     * @return array<int, float> inventory_item_id => total_value
+     * @return array<int, array{value: float, date: string}> inventory_item_id => nilai & tanggal opname
      */
     protected function latestOpnameValuesByItem(string $before): array
     {
         $ranked = StockOpname::query()
             ->where('opname_date', '<', $before)
-            ->select(['inventory_item_id', 'total_value'])
+            ->select(['inventory_item_id', 'total_value', 'opname_date'])
             ->selectRaw('ROW_NUMBER() OVER (PARTITION BY inventory_item_id ORDER BY opname_date DESC, id DESC) as rn');
 
         return DB::query()
             ->fromSub($ranked, 'ranked')
             ->where('rn', 1)
-            ->pluck('total_value', 'inventory_item_id')
-            ->map(fn ($value) => (float) $value)
+            ->get(['inventory_item_id', 'total_value', 'opname_date'])
+            ->mapWithKeys(fn ($row) => [(int) $row->inventory_item_id => [
+                'value' => (float) $row->total_value,
+                'date' => substr((string) $row->opname_date, 0, 10),
+            ]])
             ->all();
     }
 
@@ -397,9 +400,20 @@ class BalanceSheetService
             // yang menganggap sisa stok bahan tanpa opname = 0.
             $categoryHasOpname = $categoryItems->contains(fn (InventoryItem $item) => array_key_exists($item->id, $latestOpnameValues));
 
+            // Yang dihitung hanya nilai stok pada tanggal opname TERAKHIR kategori ini.
+            // Sejak Des 2026 Nilai Stok Akhir Bulan dicatat per bahan (StockValuationService):
+            // bahan yang habis tidak punya baris di tanggal itu, jadi nilai lamanya -- juga
+            // angka manual per kategori bulan sebelumnya -- tidak boleh ikut terbawa.
+            $categoryOpnameDate = $categoryItems
+                ->map(fn (InventoryItem $item) => $latestOpnameValues[$item->id]['date'] ?? null)
+                ->filter()
+                ->max();
+
             foreach ($categoryItems as $item) {
                 if (array_key_exists($item->id, $latestOpnameValues)) {
-                    $categoryValue += (float) $latestOpnameValues[$item->id];
+                    if ($latestOpnameValues[$item->id]['date'] === $categoryOpnameDate) {
+                        $categoryValue += $latestOpnameValues[$item->id]['value'];
+                    }
 
                     continue;
                 }

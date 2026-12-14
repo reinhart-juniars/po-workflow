@@ -807,15 +807,22 @@ class ProfitLossReportController extends Controller
         $items = InventoryItem::query()
             ->whereIn('category', InventoryItem::stockCategories())
             ->orderBy('name')
-            ->get(['id', 'name', 'unit']);
+            ->get(['id', 'name', 'unit', 'category']);
         // Satu kali hitung untuk semua bahan (bukan 7 query per bahan).
         $summaries = $inventoryUsageService->summariesForItems($items->pluck('id'), $dateFrom, $dateTo);
+        // Bahan di kategori yang sudah punya nilai stok tercakup nilai kategori itu
+        // (lihat BalanceSheetService::buildInventoryRows), tidak diperingatkan satu per satu.
+        $categoriesWithOpname = $items
+            ->filter(fn (InventoryItem $item) => $latestOpnameByItem->has($item->id))
+            ->pluck('category')
+            ->flip();
 
         $rows = $items
             ->map(function (InventoryItem $item) use (
                 $dateTo,
                 $summaries,
                 $latestOpnameByItem,
+                $categoriesWithOpname,
                 $warnings,
                 $includeWarnings
             ) {
@@ -829,7 +836,7 @@ class ProfitLossReportController extends Controller
                     return null;
                 }
 
-                if ($includeWarnings && ($opening > 0 || $purchases > 0) && ! $latestOpnameByItem->has($item->id)) {
+                if ($includeWarnings && ($opening > 0 || $purchases > 0) && ! $latestOpnameByItem->has($item->id) && ! $categoriesWithOpname->has($item->category)) {
                     $warnings->push(sprintf(
                         'Item %s belum memiliki stock opname s/d %s, sehingga HPP bisa belum akurat.',
                         $item->name,

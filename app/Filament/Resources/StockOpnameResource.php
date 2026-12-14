@@ -22,13 +22,16 @@ class StockOpnameResource extends Resource
 
     protected static ?string $navigationGroup = 'Inventory';
 
-    protected static ?string $navigationLabel = 'Stock Opname';
+    // Dulu menu "Stock Opname" (nilai per kategori diketik manual). Sejak Des 2026 nilai
+    // Bahan Baku/Packaging dikunci dari Opname Bahan di halaman Nilai Stok Akhir Bulan
+    // (StockValuation); daftar ini tinggal riwayatnya + isian manual Inventaris.
+    protected static ?string $navigationLabel = 'Riwayat Nilai Stok';
 
-    protected static ?int $navigationSort = 30;
+    protected static ?int $navigationSort = 37;
 
-    protected static ?string $modelLabel = 'Stock Opname';
+    protected static ?string $modelLabel = 'Nilai Stok';
 
-    protected static ?string $pluralModelLabel = 'Stock Opname';
+    protected static ?string $pluralModelLabel = 'Riwayat Nilai Stok';
 
     public static function form(Form $form): Form
     {
@@ -58,7 +61,7 @@ class StockOpnameResource extends Resource
                     ->numeric()
                     ->required()
                     ->minValue(0)
-                    ->helperText('Nilai sisa stok hasil perhitungan fisik pada tanggal opname.'),
+                    ->helperText('Nilai rupiah sisa stok hasil opname fisik. Bahan Baku & Packaging dikunci dari halaman Nilai Stok Akhir Bulan; isian manual di sini untuk Inventaris atau koreksi.'),
 
                 Forms\Components\Textarea::make('notes')
                     ->label('Catatan')

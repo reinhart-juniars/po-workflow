@@ -131,6 +131,14 @@ menggantikan HPP residual opname dengan pemakaian bahan riil dari resep × produ
   Hitung fisik opname bahan 11 Des (tim inventory, `database/data/opname_bahan_2026_12_11.php`) diposting ke
   Kartu Stok oleh `OpnameBahan20261211Seeder`. Keduanya dijalankan migrasi `2026_12_14_100001` saat deploy
   (dilewati di database tanpa bahan klien; idempoten).
+- **Nilai Stok Akhir Bulan (v3.2.17)**: Persediaan = komponen bahan yang ada. Halaman Inventory > Nilai Stok
+  Akhir Bulan (`StockValuation`, `StockValuationService`) menghitung saldo Kartu Stok tiap bahan x harga master
+  (`effectiveUnitPrice`) per kategori, lalu tim inventory **mengunci** bulan itu (hanya sesudah akhir bulan):
+  nilai per bahan disimpan sebagai stock opname tanggal akhir bulan dan menggantikan nilai Bahan Baku/Packaging
+  lain di bulan itu. Laba Rugi & Neraca membacanya lewat jalur stock opname yang sudah ada, jadi bulan yang
+  dikunci tidak berubah walau harga master diubah. Neraca kini menghitung per kategori hanya nilai pada tanggal
+  opname terakhir kategori itu (bahan yang habis / angka manual bulan lalu tidak terbawa). Menu lama jadi
+  **Riwayat Nilai Stok** (riwayat + isian Inventaris).
 - **Audit harga menu**: Master Menu punya filter rentang harga (Harga Lapak / Non Lapak / HPP) dan "Harga lapak
   di bawah HPP"; daftar resep punya rentang Harga Jual Target.
 

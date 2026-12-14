@@ -27,8 +27,8 @@ class StockOpname extends Model
 
     protected $casts = [
         'opname_date' => 'date',
-        'qty' => 'decimal:2',
-        'unit_cost' => 'decimal:2',
+        'qty' => 'decimal:4',
+        'unit_cost' => 'decimal:4',
         'total_value' => 'decimal:2',
     ];
 
