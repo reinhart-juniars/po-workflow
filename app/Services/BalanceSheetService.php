@@ -389,10 +389,22 @@ class BalanceSheetService
             $categoryValue = 0.0;
             $fallbackItemNames = collect();
 
+            // Opname nilai dicatat per kategori (bahan "Bahan Baku"/"Packaging"),
+            // sedangkan sejak Nov 2026 pembelian tercatat per bahan. Kalau kategori
+            // sudah punya opname nilai, nilai bahan-bahan itu sudah termasuk di
+            // dalamnya -- menambahkan saldo awal + pembeliannya lagi menghitung dua
+            // kali (Persediaan Nov 2026 membengkak ±108 jt). Sama dengan Laba Rugi,
+            // yang menganggap sisa stok bahan tanpa opname = 0.
+            $categoryHasOpname = $categoryItems->contains(fn (InventoryItem $item) => array_key_exists($item->id, $latestOpnameValues));
+
             foreach ($categoryItems as $item) {
                 if (array_key_exists($item->id, $latestOpnameValues)) {
                     $categoryValue += (float) $latestOpnameValues[$item->id];
 
+                    continue;
+                }
+
+                if ($categoryHasOpname) {
                     continue;
                 }
 
@@ -714,7 +726,7 @@ class BalanceSheetService
         $stockItems = InventoryItem::query()
             ->whereIn('category', InventoryItem::stockCategories())
             ->orderBy('name')
-            ->get(['id', 'name']);
+            ->get(['id', 'name', 'category']);
         // Satu kali hitung untuk semua bahan (bukan 7 query per bahan), dan
         // bahan yang sudah pernah diopname s/d dateTo diambil sekaligus.
         $summaries = $this->inventoryUsageService->summariesForItems($stockItems->pluck('id'), $dateFrom, $dateTo);
@@ -724,8 +736,14 @@ class BalanceSheetService
             ->distinct()
             ->pluck('inventory_item_id')
             ->flip();
+        // Bahan di kategori yang sudah punya opname nilai tercakup opname kategori
+        // itu (lihat buildInventoryRows), jadi tidak perlu diperingatkan satu per satu.
+        $categoriesWithOpname = $stockItems
+            ->filter(fn (InventoryItem $item) => $itemsWithOpname->has($item->id))
+            ->pluck('category')
+            ->flip();
         $cogsTotal = round((float) $stockItems
-            ->map(function (InventoryItem $item) use ($dateTo, $summaries, $itemsWithOpname, $inventoryWarnings) {
+            ->map(function (InventoryItem $item) use ($dateTo, $summaries, $itemsWithOpname, $categoriesWithOpname, $inventoryWarnings) {
                 $summary = $summaries[$item->id];
                 $opening = round((float) ($summary['opening'] ?? 0), 2);
                 $purchases = round((float) ($summary['purchases'] ?? 0), 2);
@@ -736,7 +754,7 @@ class BalanceSheetService
                     return 0.0;
                 }
 
-                if (($opening > 0 || $purchases > 0) && ! $itemsWithOpname->has($item->id)) {
+                if (($opening > 0 || $purchases > 0) && ! $itemsWithOpname->has($item->id) && ! $categoriesWithOpname->has($item->category)) {
                     $inventoryWarnings->push(sprintf(
                         'Perhitungan laba rugi untuk %s sampai %s belum punya stock opname penutup, jadi HPP bisa belum akurat.',
                         $item->name,

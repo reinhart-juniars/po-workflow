@@ -123,6 +123,11 @@ menggantikan HPP residual opname dengan pemakaian bahan riil dari resep × produ
   Angka Excel / Resep Berputar (`RecipeResource::recipeIdsWithStatus`), dan badge statusnya menampilkan alasan
   (maks. 5 masalah) saat disorot -- penyebab tersering: sub-menu ditakar dengan satuan yang tidak sepadan
   dengan satuan hasilnya (baris itu dihitung nol).
+- **Tutup buku November 2026 (v3.2.16)**: Laporan Final & Analisa HPP November memakai angka final yang sudah
+  diterima klien (sama dengan V2, `FinalReportOverride` -- hanya untuk rentang satu bulan penuh), dan
+  `TutupBukuNovember2026Seeder` mencatat opname nilai 30 Nov (Bahan Baku 95.437.403 + Packaging 35.359.467)
+  supaya Bahan Baku Lama Desember = Sisa Stok final 130.796.870. Neraca: bahan per item di kategori yang sudah
+  punya opname nilai tidak lagi ditambahkan "saldo awal + pembelian" (dulu Persediaan Nov membengkak ±108 jt).
 - **Audit harga menu**: Master Menu punya filter rentang harga (Harga Lapak / Non Lapak / HPP) dan "Harga lapak
   di bawah HPP"; daftar resep punya rentang Harga Jual Target.
 

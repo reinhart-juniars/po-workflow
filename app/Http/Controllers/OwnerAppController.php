@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\CashOut;
 use App\Models\DeliveryOrder;
 use App\Models\ExpenseCategory;
+use App\Models\FinalReportOverride;
 use App\Models\OtherIncome;
 use App\Models\ProfitLossAdjustment;
 use App\Models\PurchaseOrder;
@@ -44,6 +45,10 @@ class OwnerAppController extends Controller
      */
     private const HPP_HITUNGAN_FIXED_COST = [
         '2026-09' => ['bb' => 107_433_030, 'ohc' => 45_010_660],
+        // November (permintaan Des 2026, sama dengan V2): Profit % Hitungan 19,56% dari Penjualan
+        // Laporan Final 199.087.500 => Profit 38.941.515, cost 160.145.985, dibagi ikut proporsi
+        // Real (BB 119.663.509 : OHC 46.720.974).
+        '2026-11' => ['bb' => 115_176_789, 'ohc' => 44_969_196],
     ];
 
     /**
@@ -737,6 +742,18 @@ class OwnerAppController extends Controller
             ->get()
             ->mapWithKeys(fn ($row) => [$row->period => (float) $row->total_sales]);
 
+        // Bulan yang tutup bukunya diisi manual di Laporan Final (FinalReportOverride, mis. November 2026):
+        // Penjualan, BB Real, OHC Real & Profit Real bulan itu ikut angka Laporan Final, bukan hitungan sistem.
+        // Laba Rugi sistem untuk satu rentang tidak sama dengan jumlah per bulan (stok awal/akhir rentang),
+        // jadi kalau ada bulan manual, total Real = jumlah baris bulanan.
+        $finalOverrides = FinalReportOverride::fullMonthsWithin($dateFrom, $dateTo);
+        $shippingPerPeriod = $finalOverrides->isEmpty() ? collect() : (clone $salesQuery)
+            ->selectRaw($this->monthPeriodSql('completed_at').' as period, COALESCE(SUM(shipping_cost), 0) as total_shipping')
+            ->groupBy('period')
+            ->get()
+            ->mapWithKeys(fn ($row) => [$row->period => (float) $row->total_shipping]);
+        $overriddenShipping = 0.0;
+
         // Profit Real, Bahan Baku Real & OHC Real diambil dari laporan Laba Rugi (versi "FinalStyle").
         $inventoryUsageService = app(\App\Services\InventoryUsageService::class);
         $profitLossController = app(ProfitLossReportController::class);
@@ -805,6 +822,15 @@ class OwnerAppController extends Controller
                 $inventoryUsageService
             );
 
+            $periodOverride = $finalOverrides->get($periodKey);
+
+            if ($periodOverride) {
+                $periodFinalStyle = $periodOverride->profitLossReport();
+                $overriddenShipping += (float) ($shippingPerPeriod[$periodKey] ?? 0);
+                // Penjualan manual tidak memisahkan ongkir.
+                $periodSales = $periodFinalStyle['totalPenjualan'];
+            }
+
             // Penjualan sesuai Laba Rugi (basis Profit Hitungan & Profit Real).
             $periodPenjualanLR = round((float) ($periodFinalStyle['totalPenjualan'] ?? 0), 2);
 
@@ -856,6 +882,7 @@ class OwnerAppController extends Controller
                 'period' => $periodKey,
                 'label' => $this->monthLabel((int) $cursor->month).' '.$cursor->year,
                 'sales' => $periodSales,
+                'penjualan_lr' => $periodPenjualanLR,
                 'revenue_actual' => $periodRevenueActual,
                 'hpp_real' => $periodHppReal,
                 'ohc_real' => $periodOhcReal,
@@ -872,6 +899,17 @@ class OwnerAppController extends Controller
             ];
 
             $cursor->addMonth();
+        }
+
+        if ($finalOverrides->isNotEmpty()) {
+            $rows = collect($periodRows);
+            $totalSales = round((float) $rows->sum('sales'), 2);
+            $totalShipping = round($totalShipping - $overriddenShipping, 2);
+            $totalHppReal = round((float) $rows->sum('hpp_real'), 2);
+            $totalOhcReal = round((float) $rows->sum('ohc_real'), 2);
+            $totalProfitReal = round((float) $rows->sum('profit_real'), 2);
+            $totalProfitRealRevenue = round((float) $rows->sum('penjualan_lr'), 2);
+            $totalProfitRealPercent = $this->percentOf($totalProfitReal, $totalProfitRealRevenue);
         }
 
         // Total Hitungan = jumlah baris bulanan (sudah termasuk override manual); Selisih vs Real.
