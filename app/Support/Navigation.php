@@ -146,8 +146,9 @@ class Navigation
                 'Inventory' => [
                     ['label' => 'Item Inventaris', 'route' => 'filament.admin.resources.inventory-items.index', 'can' => 'inventory.view'],
                     ['label' => 'Impor Laporan Stok', 'route' => 'filament.admin.pages.impor-laporan-stok', 'can' => 'inventory.manage'],
-                    ['label' => 'Stock Opname', 'route' => 'filament.admin.resources.stock-opnames.index', 'can' => 'inventory.view'],
                     ['label' => 'Opname Bahan', 'route' => 'filament.admin.pages.opname-bahan', 'can' => 'inventory.manage'],
+                    ['label' => 'Nilai Stok Akhir Bulan', 'route' => 'filament.admin.pages.nilai-stok-akhir-bulan', 'can' => 'inventory.manage'],
+                    ['label' => 'Riwayat Nilai Stok', 'route' => 'filament.admin.resources.stock-opnames.index', 'can' => 'inventory.view'],
                     ['label' => 'Susut Bahan', 'route' => 'filament.admin.pages.susut-bahan', 'can' => 'ledger.view'],
                     ['label' => 'Saldo Awal Stok', 'route' => 'filament.admin.resources.inventory-openings.index', 'can' => 'inventory.view'],
                     ['label' => 'Master Satuan', 'route' => 'filament.admin.resources.master-satuan.index', 'can' => 'inventory.view'],

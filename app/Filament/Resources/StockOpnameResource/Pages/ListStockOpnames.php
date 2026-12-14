@@ -15,6 +15,13 @@ class ListStockOpnames extends ListRecords
 
     protected static string $resource = StockOpnameResource::class;
 
+    public function getSubheading(): ?string
+    {
+        return 'Riwayat nilai stok per tanggal. Bahan Baku & Packaging dikunci tiap akhir bulan dari halaman Nilai Stok Akhir Bulan '
+            .'(Opname Bahan x harga master); nilai Inventaris diisi manual di sini. '
+            .'Bulan tanpa nilai stok dianggap sisa stoknya 0 di Laba Rugi.';
+    }
+
     protected function getHeaderActions(): array
     {
         return [

@@ -167,3 +167,26 @@ it('shows a balance sheet report with assets liabilities and equity totals', fun
         ->assertSeeText('Rp 160.000')
         ->assertSeeText('(Rp 5.000)');
 });
+
+it('does not count ingredient purchases twice when their category already has a value opname', function () {
+    // Sejak Nov 2026 pembelian tercatat per bahan, sedangkan opname nilai tetap per
+    // kategori (bucket). Nilai bahan sudah termasuk di opname kategori itu.
+    $bucket = InventoryItem::query()->create(['name' => 'Bahan Baku', 'unit' => 'pcs', 'category' => InventoryItem::CATEGORY_RAW_MATERIAL, 'is_active' => true]);
+    $ingredient = InventoryItem::query()->create(['name' => 'Ayam', 'unit' => 'kg', 'category' => InventoryItem::CATEGORY_RAW_MATERIAL, 'parent_id' => $bucket->id, 'is_active' => true]);
+
+    InventoryPurchase::query()->create(['inventory_item_id' => $ingredient->id, 'transaction_date' => '2026-11-10', 'qty' => 10, 'unit_cost' => 30_000, 'payment_type' => 'cash']);
+    StockOpname::query()->create(['inventory_item_id' => $bucket->id, 'opname_date' => '2026-11-30', 'qty' => 1, 'unit_cost' => 95_437_403]);
+
+    // Kategori lain tanpa opname nilai sama sekali: estimasi saldo awal + pembelian tetap dipakai.
+    $packaging = InventoryItem::query()->create(['name' => 'Box', 'unit' => 'pcs', 'category' => InventoryItem::CATEGORY_PACKAGING, 'is_active' => true]);
+    InventoryPurchase::query()->create(['inventory_item_id' => $packaging->id, 'transaction_date' => '2026-11-10', 'qty' => 100, 'unit_cost' => 2_000, 'payment_type' => 'cash']);
+
+    $report = app(App\Services\BalanceSheetService::class)->buildReport(Carbon\Carbon::parse('2026-11-30')->endOfDay());
+    $inventory = collect(collect($report['assetGroups'])->firstWhere('title', 'Persediaan')['rows'])->pluck('amount', 'label');
+
+    expect($inventory['Bahan Baku - Persediaan Akhir'])->toEqual(95_437_403.0)
+        // Kontrol: kategori tanpa opname masih dihitung (dan diberi peringatan).
+        ->and($inventory['Kemasan - Persediaan Akhir'])->toEqual(200_000.0)
+        ->and(collect($report['warnings'])->implode(' '))->toContain('Box')
+        ->and(collect($report['warnings'])->implode(' '))->not->toContain('Ayam');
+});

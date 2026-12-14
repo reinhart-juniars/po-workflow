@@ -123,6 +123,22 @@ menggantikan HPP residual opname dengan pemakaian bahan riil dari resep × produ
   Angka Excel / Resep Berputar (`RecipeResource::recipeIdsWithStatus`), dan badge statusnya menampilkan alasan
   (maks. 5 masalah) saat disorot -- penyebab tersering: sub-menu ditakar dengan satuan yang tidak sepadan
   dengan satuan hasilnya (baris itu dihitung nol).
+- **Tutup buku November 2026 (v3.2.16)**: Laporan Final & Analisa HPP November memakai angka final yang sudah
+  diterima klien (sama dengan V2, `FinalReportOverride` -- hanya untuk rentang satu bulan penuh), dan
+  `TutupBukuNovember2026Seeder` mencatat opname nilai 30 Nov (Bahan Baku 95.437.403 + Packaging 35.359.467)
+  supaya Bahan Baku Lama Desember = Sisa Stok final 130.796.870. Neraca: bahan per item di kategori yang sudah
+  punya opname nilai tidak lagi ditambahkan "saldo awal + pembelian" (dulu Persediaan Nov membengkak ±108 jt).
+  Hitung fisik opname bahan 11 Des (tim inventory, `database/data/opname_bahan_2026_12_11.php`) diposting ke
+  Kartu Stok oleh `OpnameBahan20261211Seeder`. Keduanya dijalankan migrasi `2026_12_14_100001` saat deploy
+  (dilewati di database tanpa bahan klien; idempoten).
+- **Nilai Stok Akhir Bulan (v3.2.17)**: Persediaan = komponen bahan yang ada. Halaman Inventory > Nilai Stok
+  Akhir Bulan (`StockValuation`, `StockValuationService`) menghitung saldo Kartu Stok tiap bahan x harga master
+  (`effectiveUnitPrice`) per kategori, lalu tim inventory **mengunci** bulan itu (hanya sesudah akhir bulan):
+  nilai per bahan disimpan sebagai stock opname tanggal akhir bulan dan menggantikan nilai Bahan Baku/Packaging
+  lain di bulan itu. Laba Rugi & Neraca membacanya lewat jalur stock opname yang sudah ada, jadi bulan yang
+  dikunci tidak berubah walau harga master diubah. Neraca kini menghitung per kategori hanya nilai pada tanggal
+  opname terakhir kategori itu (bahan yang habis / angka manual bulan lalu tidak terbawa). Menu lama jadi
+  **Riwayat Nilai Stok** (riwayat + isian Inventaris).
 - **Audit harga menu**: Master Menu punya filter rentang harga (Harga Lapak / Non Lapak / HPP) dan "Harga lapak
   di bawah HPP"; daftar resep punya rentang Harga Jual Target.
 

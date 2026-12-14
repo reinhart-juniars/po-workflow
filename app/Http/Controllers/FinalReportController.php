@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exports\ViewExcelExport;
+use App\Models\FinalReportOverride;
 use App\Services\BalanceSheetService;
 use App\Services\InventoryUsageService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -58,6 +59,15 @@ class FinalReportController extends Controller
         $balanceSheet = $balanceSheetService->buildReport($dateTo);
         $balanceSummary = $this->summarizeBalanceSheet($balanceSheet);
         $profitLoss = $this->buildProfitLossData($dateFrom, $dateTo, $inventoryUsageService);
+
+        // Bulan yang tutup bukunya diisi manual (mis. November 2026, angka final V2):
+        // Neraca & Laba Rugi ikut angka itu apa adanya, bukan hitungan sistem.
+        $override = FinalReportOverride::forRange($dateFrom, $dateTo);
+
+        if ($override) {
+            $balanceSummary = $this->overrideBalanceSummary($override->balance_sheet);
+            $profitLoss = $override->profitLossReport();
+        }
 
         return [
             'title' => 'Laporan Final',
@@ -126,6 +136,37 @@ class FinalReportController extends Controller
     ): array {
         return app(ProfitLossReportController::class)
             ->finalStyleProfitLossForRange($dateFrom, $dateTo, $inventoryUsageService);
+    }
+
+    /**
+     * Ringkasan neraca dari angka manual. Total Aset = jumlah aset,
+     * Total Pasiva = Kewajiban + Modal + Kekayaan.
+     */
+    protected function overrideBalanceSummary(array $data): array
+    {
+        $line = fn (array $row, string $fallbackLabel) => [
+            'label' => $row['label'] ?? $fallbackLabel,
+            'count' => 0,
+            'amount' => round((float) ($row['amount'] ?? 0), 2),
+        ];
+
+        $assets = collect($data['assets'] ?? [])
+            ->map(fn (array $row) => $line($row, 'Aset'))
+            ->values()
+            ->all();
+
+        $liability = $line($data['liability'] ?? [], 'Kewajiban');
+        $capital = $line($data['capital'] ?? [], 'Modal');
+        $wealth = $line($data['wealth'] ?? [], 'Kekayaan');
+
+        return [
+            'assets' => $assets,
+            'totalAssets' => round((float) collect($assets)->sum('amount'), 2),
+            'liability' => $liability,
+            'capital' => $capital,
+            'wealth' => $wealth,
+            'totalLiabilitiesAndEquity' => round($liability['amount'] + $capital['amount'] + $wealth['amount'], 2),
+        ];
     }
 
     protected function parseDateRange(Request $request): array

@@ -16,7 +16,8 @@
             kartu stok pada tanggal opname dicatat sebagai <strong>Barang Hilang</strong> (hitung kurang) atau
             <strong>Barang Temuan</strong> (hitung lebih), lalu tampil di Susut Bahan dan rincian HPP Laba Rugi.
             Bahan yang belum pernah tercatat di kartu stok: hitungan pertamanya menjadi Saldo Awal.
-            Stock Opname (nilai rupiah per kategori) untuk Neraca tetap diisi seperti biasa.
+            Opname akhir bulan lalu dikunci nilainya (saldo &times; harga master) di menu <strong>Nilai Stok Akhir Bulan</strong>
+            &mdash; angka itu yang menjadi Sisa Stok di Laba Rugi dan Persediaan di Neraca.
             <br>Menghitung di gudang dengan kertas? <strong>Export Excel</strong> untuk dicetak (ikut tanggal &amp; kategori
             di bawah), isi kolom Hitung Fisik, lalu <strong>Import Excel</strong>: isinya tampil dulu sebagai pratinjau
             (selisih &amp; nilainya) dan baru tercatat setelah disimpan dari pratinjau.

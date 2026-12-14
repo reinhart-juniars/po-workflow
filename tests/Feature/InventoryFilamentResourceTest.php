@@ -217,3 +217,16 @@ it('menggambar panel utuh sejak frame pertama, tanpa menunggu Alpine atau muatan
         // Lonceng notifikasi ikut dirender, bukan placeholder lazy Livewire.
         ->assertDontSee('__lazyLoad', false);
 });
+
+it('menjadikan stock opname manual sebagai Riwayat Nilai Stok di samping Nilai Stok Akhir Bulan', function () {
+    // Nilai Bahan Baku/Packaging kini dikunci dari Opname Bahan; daftar lama tinggal riwayat + isian Inventaris.
+    $this->get(StockOpnameResource::getUrl('index'))
+        ->assertOk()
+        ->assertSee('Riwayat Nilai Stok')
+        ->assertSee('dikunci tiap akhir bulan dari halaman Nilai Stok Akhir Bulan');
+
+    $labels = collect(App\Support\Navigation::menus()['inventory']['Inventory'])->pluck('label')->all();
+
+    expect($labels)->toContain('Opname Bahan', 'Nilai Stok Akhir Bulan', 'Riwayat Nilai Stok')
+        ->and($labels)->not->toContain('Stock Opname');
+});
