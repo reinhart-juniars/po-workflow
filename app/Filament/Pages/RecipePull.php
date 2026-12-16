@@ -3,9 +3,11 @@
 namespace App\Filament\Pages;
 
 use App\Exports\RecipePullExport;
+use App\Models\Product;
 use App\Models\Recipe;
 use App\Services\MaterialBreakdownService;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -14,6 +16,8 @@ use Filament\Forms\Contracts\HasForms;
 use Filament\Forms\Form;
 use Filament\Forms\Get;
 use Filament\Pages\Page;
+use Illuminate\Support\Collection;
+use Illuminate\Support\HtmlString;
 use Maatwebsite\Excel\Facades\Excel;
 
 /**
@@ -99,6 +103,14 @@ class RecipePull extends Page implements HasForms
                             ->rules(['gt:0'])
                             ->maxValue(self::MAX_QTY)
                             ->suffix(fn (Get $get) => $this->yieldUnit($get('recipe_id'))),
+
+                        // Harga jual langsung terlihat begitu menu dipilih
+                        // (revisi user, Des 2026), sebelum bahan ditarik.
+                        Placeholder::make('harga_jual')
+                            ->label('Harga jual')
+                            ->content(fn (Get $get) => $this->salePriceSummary($get('recipe_id')))
+                            ->visible(fn (Get $get) => filled($get('recipe_id')))
+                            ->columnSpanFull(),
                     ]),
             ])
             ->statePath('data');
@@ -132,6 +144,107 @@ class RecipePull extends Page implements HasForms
                     'tarik-resep-'.now()->format('Ymd_His').'.xlsx'
                 )),
         ];
+    }
+
+    /**
+     * Harga jual tiap menu yang ditarik, satu baris per menu jual (varian
+     * harga 10K/12K yang berbagi resep tampil masing-masing). Nilai jual =
+     * jumlah x harga dasar profit (Harga Lapak, atau Non Lapak bila lapak
+     * kosong), sama dengan aturan harga PO.
+     *
+     * @return list<array{menu: string, qty: float, unit: string, sub: bool, product: ?string, lapak: ?float, non_lapak: ?float, value: ?float, target: ?float}>
+     */
+    public function getSalePriceRows(): array
+    {
+        if ($this->pulled === []) {
+            return [];
+        }
+
+        $totals = [];
+        foreach ($this->pulled as $line) {
+            $totals[$line['recipe_id']] = ($totals[$line['recipe_id']] ?? 0.0) + $line['qty'];
+        }
+
+        $recipes = Recipe::query()->whereIn('id', array_keys($totals))->get()->keyBy('id');
+        $products = $this->saleProducts(array_keys($totals));
+        $rows = [];
+
+        foreach ($totals as $recipeId => $qty) {
+            $recipe = $recipes->get($recipeId);
+            if (! $recipe) {
+                continue;
+            }
+
+            $base = ['menu' => $recipe->name, 'qty' => $qty, 'unit' => $recipe->yield_unit ?: 'porsi', 'sub' => $recipe->jenis === Recipe::JENIS_SUB];
+
+            foreach ($products->get($recipeId, collect()) as $product) {
+                $price = $product->profitPrice();
+                $rows[] = $base + [
+                    'product' => $product->name,
+                    'lapak' => $product->lapak_price === null ? null : (float) $product->lapak_price,
+                    'non_lapak' => $product->base_price === null ? null : (float) $product->base_price,
+                    'value' => $price > 0 ? round($qty * $price, 2) : null,
+                    'target' => null,
+                ];
+            }
+
+            if (! $products->has($recipeId)) {
+                $target = $recipe->target_price === null ? null : (float) $recipe->target_price;
+                $rows[] = $base + ['product' => null, 'lapak' => null, 'non_lapak' => null, 'value' => null, 'target' => $target];
+            }
+        }
+
+        return $rows;
+    }
+
+    /** Ringkasan harga jual satu menu untuk keterangan di bawah pilihan menu. */
+    protected function salePriceSummary(mixed $recipeId): HtmlString|string
+    {
+        $recipe = $recipeId ? Recipe::query()->find($recipeId) : null;
+        if (! $recipe) {
+            return '-';
+        }
+
+        $products = $this->saleProducts([$recipe->id])->get($recipe->id, collect());
+
+        if ($products->isEmpty()) {
+            $prefix = $recipe->jenis === Recipe::JENIS_SUB ? 'Sub-menu, tidak dijual sendiri' : 'Belum tertaut ke menu jual';
+
+            return $recipe->target_price !== null
+                ? $prefix.' · Harga jual target resep '.$this->rupiah((float) $recipe->target_price)
+                : $prefix;
+        }
+
+        return new HtmlString($products->map(function (Product $product) use ($products) {
+            $parts = [
+                'Lapak '.($product->lapak_price === null ? '-' : $this->rupiah((float) $product->lapak_price)),
+                'Non Lapak '.($product->base_price === null ? '-' : $this->rupiah((float) $product->base_price)),
+            ];
+            $name = $products->count() > 1 ? '<b>'.e($product->name).'</b>: ' : '';
+
+            return $name.e(implode(' · ', $parts));
+        })->implode('<br>'));
+    }
+
+    /**
+     * Menu jual aktif per resep. Satu resep boleh dipakai beberapa varian harga.
+     *
+     * @param  list<int>  $recipeIds
+     * @return Collection<int, Collection<int, Product>>
+     */
+    protected function saleProducts(array $recipeIds): Collection
+    {
+        return Product::query()
+            ->where('active', true)
+            ->whereIn('recipe_id', $recipeIds)
+            ->orderBy('name')
+            ->get(['id', 'name', 'recipe_id', 'lapak_price', 'base_price'])
+            ->groupBy('recipe_id');
+    }
+
+    protected function rupiah(float $value): string
+    {
+        return 'Rp '.number_format($value, 0, ',', '.');
     }
 
     /** @return array<string, array<int, string>> Resep aktif, dikelompokkan per jenis. */

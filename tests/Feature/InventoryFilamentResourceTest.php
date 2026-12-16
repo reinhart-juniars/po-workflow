@@ -181,6 +181,41 @@ it('menampilkan daftar item inventaris muat satu layar: kolom induk disembunyika
         ->and($actions['delete']->isIconButton())->toBeTrue();
 });
 
+it('menggabungkan kolom item inventaris supaya tidak perlu digeser ke samping, tanpa menghilangkan informasinya', function () {
+    $item = InventoryItem::query()->create([
+        'name' => 'Bawang Merah', 'unit' => 'kg', 'category' => InventoryItem::CATEGORY_RAW_MATERIAL,
+        'unit_price' => 38000, 'minimum_stock_value' => 50000, 'is_active' => true,
+    ]);
+    $tanpaMinimum = InventoryItem::query()->create([
+        'name' => 'Garam', 'unit' => 'kg', 'category' => InventoryItem::CATEGORY_RAW_MATERIAL, 'unit_price' => 9000, 'is_active' => true,
+    ]);
+
+    $page = Livewire::test(InventoryItemResource\Pages\ListInventoryItems::class)
+        ->assertCanSeeTableRecords([$item, $tanpaMinimum])
+        ->assertCanRenderTableColumn('name')
+        ->assertCanRenderTableColumn('unit_price')
+        ->assertCanRenderTableColumn('stock_qty')
+        ->assertCanRenderTableColumn('stock_value')
+        // Kolom yang isinya sudah ikut di kolom lain disembunyikan bawaan.
+        ->assertCanNotRenderTableColumn('unit')
+        ->assertCanNotRenderTableColumn('category')
+        ->assertCanNotRenderTableColumn('last_purchase_price')
+        ->assertCanNotRenderTableColumn('minimum_stock_value')
+        // ... isinya tetap terbaca: kategori di bawah nama, satuan di harga,
+        // stok minimum di bawah nilai stok (stok 0 < minimum 50.000).
+        ->assertSee(InventoryItem::categoryOptions()[InventoryItem::CATEGORY_RAW_MATERIAL])
+        ->assertSee('Rp 38.000 / kg')
+        ->assertSee('Di bawah minimum Rp 50.000');
+
+    // Kontrol: item tanpa stok minimum tidak diberi keterangan minimum.
+    expect($page->html())->toContain('Rp 9.000 / kg')
+        ->and(substr_count($page->html(), 'minimum Rp'))->toBe(1);
+
+    // Kolom terpisah tetap bisa dimunculkan lewat tombol kolom.
+    $page->set('toggledTableColumns.minimum_stock_value', true)
+        ->assertCanRenderTableColumn('minimum_stock_value');
+});
+
 it('memulai sidebar dari paling atas dan prefetch menu, di panel maupun layout Blade', function () {
     // Positive control: skrip bawaan Filament yang menggulir menu aktif ke
     // tengah memang ada, jadi penggantinya harus dirender sebelum ia berjalan
