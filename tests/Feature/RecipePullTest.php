@@ -194,3 +194,82 @@ it('hanya terbuka bagi peran yang boleh melihat resep', function () {
         ->get(route('filament.admin.pages.tarik-resep'))
         ->assertForbidden();
 });
+
+it('menampilkan harga jual menu begitu dipilih dan nilai jualnya setelah bahan ditarik', function () {
+    $data = siapkanProduksi();
+    $this->actingAs(penggunaTarikResep('inventory'));
+
+    // Varian harga yang berbagi resep tampil masing-masing.
+    $data['product']->update(['lapak_price' => 9000, 'base_price' => 10000]);
+    $varian = App\Models\Product::query()->create(['name' => 'Gorengan 12K', 'unit' => 'porsi', 'base_price' => 12000, 'active' => true, 'recipe_id' => $data['recipe']->id]);
+    // Kontrol: menu jual nonaktif tidak ikut tampil.
+    App\Models\Product::query()->create(['name' => 'Gorengan Lama', 'unit' => 'porsi', 'base_price' => 7777, 'active' => false, 'recipe_id' => $data['recipe']->id]);
+
+    $page = Livewire::test(RecipePull::class)
+        ->assertDontSee('Lapak Rp 9.000')
+        ->set('data.lines', ['baris' => ['recipe_id' => $data['recipe']->id, 'qty' => null]])
+        ->assertSee('Harga jual')
+        ->assertSee('Lapak Rp 9.000 · Non Lapak Rp 10.000')
+        ->assertSee('Non Lapak Rp 12.000')
+        ->assertDontSee('Rp 7.777')
+        ->assertDontSee('Harga jual menu');
+
+    $page->set('data.lines.baris.qty', 20)
+        ->call('calculate')
+        ->assertHasNoFormErrors()
+        ->assertSee('Harga jual menu');
+
+    // Nilai jual = jumlah x Harga Lapak, atau Non Lapak bila lapak kosong.
+    $rows = collect($page->instance()->getSalePriceRows())->keyBy('product');
+
+    expect($rows)->toHaveCount(2)
+        ->and($rows[$data['product']->fresh()->name])->toMatchArray(['qty' => 20.0, 'lapak' => 9000.0, 'non_lapak' => 10000.0, 'value' => 180000.0])
+        ->and($rows[$varian->fresh()->name])->toMatchArray(['lapak' => null, 'non_lapak' => 12000.0, 'value' => 240000.0]);
+
+    $page->assertSee('Rp 180.000')->assertSee('Rp 240.000');
+});
+
+it('memberi keterangan harga untuk sub-menu dan menu yang belum tertaut ke menu jual', function () {
+    $this->actingAs(penggunaTarikResep('inventory'));
+
+    $sub = Recipe::query()->create(['name' => 'Sambal Bawang', 'jenis' => Recipe::JENIS_SUB, 'yield_qty' => 1, 'yield_unit' => 'gr']);
+    $lepas = Recipe::query()->create(['name' => 'Nasi Bakar', 'jenis' => Recipe::JENIS_UTAMA, 'yield_qty' => 1, 'yield_unit' => 'porsi', 'target_price' => 18000]);
+
+    Livewire::test(RecipePull::class)
+        ->set('data.lines', ['baris' => ['recipe_id' => $sub->id, 'qty' => null]])
+        ->assertSee('Sub-menu, tidak dijual sendiri')
+        ->set('data.lines', ['baris' => ['recipe_id' => $lepas->id, 'qty' => null]])
+        ->assertSee('Belum tertaut ke menu jual · Harga jual target resep Rp 18.000');
+});
+
+it('menyertakan harga jual menu di sheet terpisah export Excel tanpa menggeser sheet Tarik Resep', function () {
+    $data = siapkanProduksi();
+    $this->actingAs(penggunaTarikResep('inventory'));
+
+    $data['product']->update(['lapak_price' => 9000, 'base_price' => 10000]);
+    $sub = Recipe::query()->create(['name' => 'Sambal Bawang', 'jenis' => Recipe::JENIS_SUB, 'yield_qty' => 1, 'yield_unit' => 'gr']);
+
+    $page = Livewire::test(RecipePull::class)
+        ->set('data.lines', [
+            'a' => ['recipe_id' => $data['recipe']->id, 'qty' => 20],
+            'b' => ['recipe_id' => $sub->id, 'qty' => 500],
+        ])
+        ->call('calculate')
+        ->assertHasNoFormErrors();
+
+    // Positive control: tombol export di halaman tetap mengunduh berkas.
+    $page->callAction('excel')->assertFileDownloaded();
+
+    $sheets = (new RecipePullExport($page->instance()->getBreakdown(), $page->instance()->getSalePriceRows()))->sheets();
+    $harga = $sheets[2]->array();
+    $nama = $data['product']->fresh()->name;
+
+    // Sheet pertama tetap berkolom SPK PRA MMR.
+    expect($sheets[0]->array()[0])->toBe(['', 'No', 'Order', 'QTY', 'Satuan', 'Pelaksana'])
+        ->and($sheets[2]->title())->toBe('Harga Jual')
+        ->and($harga[0])->toBe(['Menu Jual', 'Resep', 'Jumlah', 'Satuan', 'Harga Lapak', 'Harga Non Lapak', 'Nilai Jual', 'Keterangan'])
+        ->and($harga[1])->toBe([$nama, 'Gorengan', 20.0, 'porsi', 9000.0, 10000.0, 180000.0, null])
+        ->and($harga[2])->toBe(['-', 'Sambal Bawang', 500.0, 'gram', null, null, null, 'Sub-menu, tidak dijual sendiri'])
+        // Total hanya menjumlah baris yang punya nilai jual.
+        ->and(end($harga))->toBe(['Total', '', '', '', '', '', 180000.0, '']);
+});

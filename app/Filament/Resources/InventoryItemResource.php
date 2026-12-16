@@ -162,23 +162,30 @@ class InventoryItemResource extends Resource
     {
         return $table
             ->columns([
-                // Nama boleh turun baris supaya tabel muat satu layar laptop
-                // tanpa digeser ke samping.
+                // Tabel harus muat satu layar laptop tanpa digeser ke samping
+                // (keluhan user, Des 2026): nama boleh turun baris, kategori
+                // ikut di bawah nama, satuan ikut di kolom Harga & Stok, harga
+                // beli terakhir di bawah Harga, stok minimum di bawah Nilai
+                // Stok. Kolom terpisahnya tetap bisa dimunculkan lewat tombol
+                // kolom.
                 TextColumn::make('name')
                     ->label('Nama Item')
+                    ->description(fn (InventoryItem $record) => InventoryItem::categoryOptions()[$record->category] ?? $record->category)
                     ->searchable()
                     ->sortable()
                     ->wrap(),
 
                 TextColumn::make('unit')
                     ->label('Satuan')
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 TextColumn::make('category')
                     ->label('Kategori')
                     ->badge()
                     ->formatStateUsing(fn (?string $state) => InventoryItem::categoryOptions()[$state] ?? $state)
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 // Induk hampir selalu sama dengan kategorinya; disembunyikan
                 // bawaan supaya tabel tidak melebar, tetap bisa dimunculkan.
@@ -195,12 +202,20 @@ class InventoryItemResource extends Resource
                     ->placeholder('-')
                     ->toggleable(isToggledHiddenByDefault: true),
 
+                // Harga master per satuan; harga beli terakhir sebagai
+                // keterangan (supplier-nya di tooltip) supaya tidak makan kolom.
                 TextColumn::make('unit_price')
-                    ->label('Harga Satuan')
-                    ->money('IDR', locale: 'id')
+                    ->label('Harga')
+                    ->formatStateUsing(fn ($state, InventoryItem $record) => static::rupiah((float) $state).' / '.$record->unit)
                     ->placeholder('-')
-                    ->sortable()
-                    ->toggleable(),
+                    ->description(fn (InventoryItem $record) => ($last = static::lastPriceOf($record))
+                        ? 'Beli terakhir '.static::rupiah($last['price']).' · '.$last['date']->format('d/m/Y')
+                        : null)
+                    ->tooltip(fn (InventoryItem $record) => ($last = static::lastPriceOf($record)) && $last['supplier']
+                        ? 'Beli terakhir dari '.$last['supplier']
+                        : null)
+                    ->wrap()
+                    ->sortable(),
 
                 // Dari Harga Beli saat barang diterima (Form Kebutuhan), Tagihan
                 // Pembelian, atau Jumlah Masuk Stok -- bukan harga master.
@@ -212,13 +227,14 @@ class InventoryItemResource extends Resource
                     ->description(fn (InventoryItem $record) => ($last = static::lastPriceOf($record))
                         ? $last['date']->format('d/m/Y').($last['supplier'] ? ' · '.$last['supplier'] : '')
                         : null)
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 TextColumn::make('minimum_stock_value')
                     ->label('Stok Minimum')
                     ->money('IDR', locale: 'id')
                     ->placeholder('Tidak dipantau')
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 // Stok berjalan tidak tersimpan sebagai kolom: bahan Kartu Stok
                 // dibaca dari saldo kartu stok (pembelian, pemakaian SPK, Opname
@@ -239,10 +255,12 @@ class InventoryItemResource extends Resource
                         && (float) $state < (float) $record->minimum_stock_value
                             ? 'danger'
                             : null)
-                    ->description(fn (InventoryItem $record) => $record->minimum_stock_value !== null
-                        && (float) static::stockOf($record)['value'] < (float) $record->minimum_stock_value
-                                ? 'Di bawah minimum'
-                                : null),
+                    ->description(fn (InventoryItem $record) => match (true) {
+                        $record->minimum_stock_value === null => null,
+                        (float) static::stockOf($record)['value'] < (float) $record->minimum_stock_value => 'Di bawah minimum '.static::rupiah((float) $record->minimum_stock_value),
+                        default => 'Min. '.static::rupiah((float) $record->minimum_stock_value),
+                    })
+                    ->alignEnd(),
 
                 TextColumn::make('purchases_count')
                     ->label('Pembelian')
@@ -336,6 +354,12 @@ class InventoryItemResource extends Resource
         }
 
         return static::$lastPriceCache[$record];
+    }
+
+    /** Rp 12.500 -- tanpa sen, sama dengan tampilan uang lain di daftar. */
+    public static function rupiah(float $value): string
+    {
+        return 'Rp '.number_format($value, 0, ',', '.');
     }
 
     /** 1.250,5 -- desimal hanya bila ada. */
