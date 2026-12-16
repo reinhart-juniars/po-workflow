@@ -140,7 +140,7 @@ class RecipePull extends Page implements HasForms
                 ->color('gray')
                 ->visible(fn () => $this->pulled !== [])
                 ->action(fn () => Excel::download(
-                    new RecipePullExport($this->getBreakdown()),
+                    new RecipePullExport($this->getBreakdown(), $this->getSalePriceRows()),
                     'tarik-resep-'.now()->format('Ymd_His').'.xlsx'
                 )),
         ];

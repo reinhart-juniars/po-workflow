@@ -241,3 +241,35 @@ it('memberi keterangan harga untuk sub-menu dan menu yang belum tertaut ke menu 
         ->set('data.lines', ['baris' => ['recipe_id' => $lepas->id, 'qty' => null]])
         ->assertSee('Belum tertaut ke menu jual · Harga jual target resep Rp 18.000');
 });
+
+it('menyertakan harga jual menu di sheet terpisah export Excel tanpa menggeser sheet Tarik Resep', function () {
+    $data = siapkanProduksi();
+    $this->actingAs(penggunaTarikResep('inventory'));
+
+    $data['product']->update(['lapak_price' => 9000, 'base_price' => 10000]);
+    $sub = Recipe::query()->create(['name' => 'Sambal Bawang', 'jenis' => Recipe::JENIS_SUB, 'yield_qty' => 1, 'yield_unit' => 'gr']);
+
+    $page = Livewire::test(RecipePull::class)
+        ->set('data.lines', [
+            'a' => ['recipe_id' => $data['recipe']->id, 'qty' => 20],
+            'b' => ['recipe_id' => $sub->id, 'qty' => 500],
+        ])
+        ->call('calculate')
+        ->assertHasNoFormErrors();
+
+    // Positive control: tombol export di halaman tetap mengunduh berkas.
+    $page->callAction('excel')->assertFileDownloaded();
+
+    $sheets = (new RecipePullExport($page->instance()->getBreakdown(), $page->instance()->getSalePriceRows()))->sheets();
+    $harga = $sheets[2]->array();
+    $nama = $data['product']->fresh()->name;
+
+    // Sheet pertama tetap berkolom SPK PRA MMR.
+    expect($sheets[0]->array()[0])->toBe(['', 'No', 'Order', 'QTY', 'Satuan', 'Pelaksana'])
+        ->and($sheets[2]->title())->toBe('Harga Jual')
+        ->and($harga[0])->toBe(['Menu Jual', 'Resep', 'Jumlah', 'Satuan', 'Harga Lapak', 'Harga Non Lapak', 'Nilai Jual', 'Keterangan'])
+        ->and($harga[1])->toBe([$nama, 'Gorengan', 20.0, 'porsi', 9000.0, 10000.0, 180000.0, null])
+        ->and($harga[2])->toBe(['-', 'Sambal Bawang', 500.0, 'gram', null, null, null, 'Sub-menu, tidak dijual sendiri'])
+        // Total hanya menjumlah baris yang punya nilai jual.
+        ->and(end($harga))->toBe(['Total', '', '', '', '', '', 180000.0, '']);
+});
