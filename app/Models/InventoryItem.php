@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\Units\Unit;
+use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -148,6 +149,29 @@ class InventoryItem extends Model
             }
         });
 
+        // Pagar terakhir, dari jalur mana pun item dihapus: foreign key resep
+        // memakai nullOnDelete dan Kartu Stok cascadeOnDelete, jadi database
+        // tidak menolak -- tautan resep putus dan riwayat stok hilang diam-diam.
+        static::deleting(function (self $item) {
+            $blockers = $item->deletionBlockers();
+
+            if ($blockers !== []) {
+                throw new DomainException('Item '.$item->name.' tidak bisa dihapus: sudah dipakai di '.implode(', ', $blockers).'.');
+            }
+        });
+
+        static::deleted(function (self $item) {
+            AuditLog::query()->create([
+                'user_id' => auth()->id(),
+                'entity' => 'inventory_item',
+                'entity_id' => $item->id,
+                'action' => 'deleted',
+                'message' => 'Item inventaris '.$item->name.' dihapus',
+                'before_json' => $item->attributesToArray(),
+                'ip_address' => request()->ip(),
+            ]);
+        });
+
         // Dipisah created/updated: wasRecentlyCreated tetap true seumur
         // instance, jadi tidak bisa dipakai membedakan keduanya di saved().
         static::created(function (self $item) {
@@ -214,6 +238,45 @@ class InventoryItem extends Model
     public function movements(): HasMany
     {
         return $this->hasMany(InventoryMovement::class);
+    }
+
+    /**
+     * Pemakaian yang membuat item ini tidak boleh dihapus (kosong = boleh).
+     *
+     * @return list<string>
+     */
+    public function deletionBlockers(): array
+    {
+        // Resep nonaktif ikut dihitung: tautannya sama-sama putus dan baru
+        // ketahuan saat resepnya diaktifkan lagi.
+        $recipes = Recipe::query()
+            ->where(fn (Builder $query) => $query
+                ->whereIn('id', $this->recipeItems()->select('recipe_id'))
+                ->orWhere('stock_item_id', $this->id))
+            ->orderBy('name')
+            ->pluck('name');
+
+        $blockers = collect([
+            'saldo awal' => $this->openings()->count(),
+            'pembelian stok' => $this->purchases()->count(),
+            'stock opname' => $this->opnames()->count(),
+            'kartu stok' => $this->movements()->count(),
+            'form kebutuhan' => RequisitionLine::query()->where('inventory_item_id', $this->id)->count(),
+            'batch sub-menu' => SubMenuBatch::query()->where('inventory_item_id', $this->id)->count(),
+            'item di bawahnya' => $this->children()->count(),
+        ])
+            ->filter(fn (int $count) => $count > 0)
+            ->map(fn (int $count, string $label) => $label.' ('.$count.')')
+            ->values();
+
+        if ($recipes->isNotEmpty()) {
+            $names = $recipes->take(3)->implode(', ');
+            $rest = $recipes->count() - 3;
+
+            $blockers->prepend('resep ('.$recipes->count().': '.$names.($rest > 0 ? ', dan '.$rest.' lainnya' : '').')');
+        }
+
+        return $blockers->all();
     }
 
     /** Item ini sendiri sebuah bucket, bukan bahan detail. */

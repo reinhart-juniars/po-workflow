@@ -139,6 +139,9 @@ menggantikan HPP residual opname dengan pemakaian bahan riil dari resep × produ
   dikunci tidak berubah walau harga master diubah. Neraca kini menghitung per kategori hanya nilai pada tanggal
   opname terakhir kategori itu (bahan yang habis / angka manual bulan lalu tidak terbawa). Menu lama jadi
   **Riwayat Nilai Stok** (riwayat + isian Inventaris).
+- **Hapus Item Inventaris (v3.2.19)**: item yang masih dipakai (resep termasuk yang nonaktif, Kartu Stok, Form
+  Kebutuhan, batch sub-menu, transaksi) ditolak di model (`InventoryItem::deletionBlockers`), karena foreign key
+  resep `nullOnDelete` memutus tautan tanpa pesan. Nonaktifkan saja. Penghapusan yang lolos tercatat di Audit Log.
 - **Audit harga menu**: Master Menu punya filter rentang harga (Harga Lapak / Non Lapak / HPP) dan "Harga lapak
   di bawah HPP"; daftar resep punya rentang Harga Jual Target.
 
