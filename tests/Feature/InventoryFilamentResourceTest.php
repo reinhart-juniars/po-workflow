@@ -57,7 +57,7 @@ it('menolak menghapus item yang sudah dipakai transaksi', function () {
         'payment_type' => 'cash',
     ]);
 
-    expect(InventoryItemResource::transactionBlockers($terpakai))->toBe(['pembelian stok (1)']);
+    expect($terpakai->deletionBlockers())->toBe(['pembelian stok (1)']);
 
     Livewire::test(InventoryItemResource\Pages\ListInventoryItems::class)
         ->callTableAction('delete', $terpakai);
@@ -73,7 +73,7 @@ it('menolak menghapus item yang sudah dipakai transaksi', function () {
         'is_active' => true,
     ]);
 
-    expect(InventoryItemResource::transactionBlockers($bersih))->toBe([]);
+    expect($bersih->deletionBlockers())->toBe([]);
 
     Livewire::test(InventoryItemResource\Pages\ListInventoryItems::class)
         ->callTableAction('delete', $bersih);

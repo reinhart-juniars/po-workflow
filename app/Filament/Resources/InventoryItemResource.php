@@ -9,6 +9,7 @@ use App\Services\InventoryStockAlertService;
 use App\Support\PriceInput;
 use App\Support\Units\Unit;
 use App\Support\Units\UnitCatalog;
+use Filament\Actions\MountableAction;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
@@ -302,21 +303,7 @@ class InventoryItemResource extends Resource
                 Tables\Actions\EditAction::make()->label('Edit'),
                 Tables\Actions\DeleteAction::make()
                     ->label('Hapus')
-                    // Item yang sudah dipakai transaksi tidak boleh hilang; sama
-                    // seperti aturan pada modul Blade yang digantikan.
-                    ->before(function (InventoryItem $record, Tables\Actions\DeleteAction $action) {
-                        $blockers = static::transactionBlockers($record);
-
-                        if ($blockers !== []) {
-                            Notification::make()
-                                ->danger()
-                                ->title('Item tidak bisa dihapus')
-                                ->body('Item sudah dipakai di '.implode(', ', $blockers).'. Hapus atau koreksi transaksi terkait dulu.')
-                                ->send();
-
-                            $action->cancel();
-                        }
-                    }),
+                    ->before(fn (InventoryItem $record, Tables\Actions\DeleteAction $action) => static::haltDeletionIfUsed($record, $action)),
             ])
             ->defaultSort('name');
     }
@@ -390,23 +377,25 @@ class InventoryItemResource extends Resource
     }
 
     /**
-     * Ringkasan transaksi yang menahan penghapusan item.
-     *
-     * @return array<int, string>
+     * Batalkan tombol Hapus (daftar maupun halaman Edit) bila item masih
+     * dipakai, dengan menyebut pemakaiannya. Aturannya di model.
      */
-    public static function transactionBlockers(InventoryItem $item): array
+    public static function haltDeletionIfUsed(InventoryItem $record, MountableAction $action): void
     {
-        $item->loadCount(['openings', 'purchases', 'opnames']);
+        $blockers = $record->deletionBlockers();
 
-        return collect([
-            'saldo awal' => (int) $item->openings_count,
-            'pembelian stok' => (int) $item->purchases_count,
-            'stock opname' => (int) $item->opnames_count,
-        ])
-            ->filter(fn (int $count) => $count > 0)
-            ->map(fn (int $count, string $label) => $label.' ('.$count.')')
-            ->values()
-            ->all();
+        if ($blockers === []) {
+            return;
+        }
+
+        Notification::make()
+            ->danger()
+            ->title('Item tidak bisa dihapus')
+            ->body(e($record->name.' sudah dipakai di '.implode(', ', $blockers).'. Nonaktifkan saja kalau sudah tidak dipakai.'))
+            ->persistent()
+            ->send();
+
+        $action->cancel();
     }
 
     public static function getNavigationBadge(): ?string
