@@ -9,6 +9,7 @@ use App\Models\LeftoverDisposal;
 use App\Models\Product;
 use App\Models\SalesActual;
 use App\Models\SalesActualItem;
+use App\Services\BestSellerReportService;
 use App\Services\LeftoverStockService;
 use App\Services\SalesActualService;
 use App\Services\SalesReportService;
@@ -386,6 +387,31 @@ class SalesAppController extends Controller
         return Pdf::loadView('reports.exports.sales', $reportData)
             ->setPaper($paper, $orientation)
             ->download($fileName);
+    }
+
+    /** Best seller global (semua customer); versi per customer ada di Admin App. */
+    public function bestSellerReport(Request $request, BestSellerReportService $bestSellers)
+    {
+        return view('salesapp.best-seller-report', $bestSellers->build($request->query('period'), $request->query('limit')));
+    }
+
+    public function exportBestSellerExcel(Request $request, BestSellerReportService $bestSellers)
+    {
+        $data = $bestSellers->build($request->query('period'), $request->query('limit'));
+
+        return Excel::download(
+            new ViewExcelExport('reports.exports.best-seller', $data + ['plain' => true]),
+            'laporan_best_seller_'.$data['period'].'_'.now()->format('Ymd').'.xlsx'
+        );
+    }
+
+    public function exportBestSellerPdf(Request $request, BestSellerReportService $bestSellers)
+    {
+        $data = $bestSellers->build($request->query('period'), $request->query('limit'));
+
+        return Pdf::loadView('reports.exports.best-seller', $data)
+            ->setPaper('a4')
+            ->download('laporan_best_seller_'.$data['period'].'_'.now()->format('Ymd').'.pdf');
     }
 
     private function parseDateRange(Request $request): array
