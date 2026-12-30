@@ -205,6 +205,7 @@ class Navigation
                     ['label' => 'Laporan Sales Final & Retur', 'route' => 'salesapp.reports.final-retur', 'match' => ['salesapp.reports.final-retur', 'salesapp.reports'], 'icon' => 'heroicon-o-document-chart-bar'],
                     ['label' => 'Laporan Waste', 'route' => 'salesapp.reports.waste', 'match' => 'salesapp.reports.waste*', 'icon' => 'heroicon-o-trash'],
                     ['label' => 'Laporan Penjualan', 'route' => 'salesapp.reports.sales', 'match' => 'salesapp.reports.sales*', 'icon' => 'heroicon-o-chart-bar'],
+                    ['label' => 'Laporan Best Seller', 'route' => 'salesapp.reports.best-seller', 'match' => 'salesapp.reports.best-seller*', 'icon' => 'heroicon-o-trophy'],
                 ],
             ],
             'marketing' => [

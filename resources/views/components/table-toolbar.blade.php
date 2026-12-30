@@ -104,7 +104,7 @@
     }
 
     $filterNames = collect($filters)->flatMap(fn ($f) => ($f['type'] ?? '') === 'date-range' ? [$f['from'], $f['to']] : [$f['name']])->all();
-    $baseQuery = collect(request()->query())->only(array_merge($keep, $search ? [$search] : []))->filter(fn ($v) => filled($v))->all();
+    $baseQuery = collect(request()->query())->only(array_merge($keep, $search ? [$search] : []))->filter(fn ($v) => is_scalar($v) && filled($v))->all();
     $resetUrl = $action.($baseQuery ? '?'.http_build_query($baseQuery) : '');
     $popoverId = 'tt-popover-'.substr(md5($action.implode(',', $filterNames)), 0, 8);
     // Popover dipindah ke <body> saat dibuka (lihat skrip di bawah); field-nya
@@ -141,7 +141,7 @@
 
     <div class="tt-end">
       @foreach ($keep as $name)
-        @if (filled(request()->query($name)))
+        @if (is_scalar(request()->query($name)) && filled(request()->query($name)))
           <input type="hidden" name="{{ $name }}" value="{{ request()->query($name) }}">
         @endif
       @endforeach

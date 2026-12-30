@@ -299,6 +299,9 @@ Route::middleware(['web', 'auth', 'force.password.change', 'ensure.role:sales|ow
         Route::get('/reports/sales', [SalesAppController::class, 'salesReport'])->name('reports.sales');
         Route::get('/reports/sales/export/excel', [SalesAppController::class, 'exportSalesExcel'])->name('reports.sales.export.excel');
         Route::get('/reports/sales/export/pdf', [SalesAppController::class, 'exportSalesPdf'])->name('reports.sales.export.pdf');
+        Route::get('/reports/best-seller', [SalesAppController::class, 'bestSellerReport'])->name('reports.best-seller');
+        Route::get('/reports/best-seller/export/excel', [SalesAppController::class, 'exportBestSellerExcel'])->name('reports.best-seller.export.excel');
+        Route::get('/reports/best-seller/export/pdf', [SalesAppController::class, 'exportBestSellerPdf'])->name('reports.best-seller.export.pdf');
     });
 
 // Aplikasi Marketing: Katalog Foto Menu (Bagian B.4) dan centang menu yang
